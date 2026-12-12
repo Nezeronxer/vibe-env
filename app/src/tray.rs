@@ -132,20 +132,14 @@ mod tests {
     use super::*;
     use nightshift_core::model::{Question, QuestionKind, Status};
 
+    #[cfg(unix)]
     #[test]
     fn a_missing_notification_server_is_told_and_a_missing_busctl_is_not() {
-        let d = std::env::temp_dir().join(format!("ns-busctl-{}", std::process::id()));
-        std::fs::create_dir_all(&d).unwrap();
-        let script = |name: &str, code: i32| {
-            let f = d.join(name);
-            std::fs::write(&f, format!("#!/bin/sh\nexit {code}\n")).unwrap();
-            std::fs::set_permissions(&f, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
-            f.to_string_lossy().into_owned()
-        };
-        assert_eq!(notification_server_with(&script("up", 0)), Some(true));
-        assert_eq!(notification_server_with(&script("down", 1)), Some(false), "the bus has no such name");
+        // Only the exit status matters. Using installed programs avoids executing a script
+        // just written to /tmp while concurrent tests may still have its file open.
+        assert_eq!(notification_server_with("true"), Some(true));
+        assert_eq!(notification_server_with("false"), Some(false), "the bus has no such name");
         assert_eq!(notification_server_with("/nonexistent/busctl"), None, "cannot tell");
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

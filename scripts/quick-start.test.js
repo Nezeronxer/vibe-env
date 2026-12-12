@@ -27,6 +27,13 @@ async function test(browser, base) {
     p.on('console', m => {
       // The software GPU in headless Chromium reports this when xterm reads a canvas.
       if (m.type() === 'warning' && /GL Driver Message .*GPU stall due to ReadPixels/.test(m.text())) return;
+      // xterm yields and reschedules WebGL work when a headless runner misses its idle deadline.
+      // Keep that timing visible in CI. Errors, app warnings and other vendor warnings still fail.
+      if (m.type() === 'warning' && m.location().url === base + '/vendor/xterm/addon-webgl.js' &&
+          /^task queue exceeded allotted deadline by \d+ms$/.test(m.text())) {
+        console.warn('xterm WebGL timing', m.text());
+        return;
+      }
       if (['warning', 'error'].includes(m.type())) errors.push(m.text());
     });
     await p.addInitScript(os => {
@@ -581,7 +588,7 @@ async function test(browser, base) {
   }
   console.log('PASS older releases are ignored and a dismissed update stays available in About');
   assert.deepEqual(errors, []);
-  console.log('PASS project, draft, narrow launcher, retry and keyboard start, clean console');
+  console.log('PASS project, draft, narrow launcher, retry and keyboard start, no unexpected console messages');
 }
 (async () => {
   const browser = await require(process.env.NS_PLAYWRIGHT || 'playwright')[engine].launch({ executablePath: process.env.NS_EXECUTABLE || undefined });
