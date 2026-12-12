@@ -895,6 +895,16 @@ if (typeof NSAgents !== 'undefined') {
   eq('v7 groups: by project in the order each first appears, tabs keep their order inside; the order is what ⌘1…9 follow',
     ((g) => [g.groups.map((x) => [x.key, x.tabs.map((y) => y.id)]), g.order])(A.groupTabs([tb('a', 'p1'), tb('b', 'p2'), tb('c', 'p1'), tb('d', '')], (x) => x.k)),
     [[['p1', ['a', 'c']], ['p2', ['b']], ['', ['d']]], ['a', 'c', 'b', 'd']]);
+  const winProjects = [{ id: 'drive', path: 'C:\\' }, { id: 'repo', path: 'C:\\Проекты\\App\\' },
+    { id: 'sub', path: 'c:/проекты/app/Sub' }, { id: 'share', path: '\\\\Server\\Docs\\Repo' }];
+  eq('2.0 project selection handles Windows drives, mixed separators, UNC and extended paths',
+    ['c:/проекты/APP/src', 'C:\\Проекты\\App\\SUB\\src', 'C:/проекты/apple', '\\\\server\\DOCS\\repo\\src',
+      '\\\\?\\C:\\Проекты\\App', '\\\\?\\UNC\\server\\docs\\repo', 'D:/other'].map((cwd) => A.projectOfPath(cwd, winProjects)),
+    ['repo', 'sub', 'drive', 'share', 'repo', 'share', '']);
+  eq('2.0 POSIX project roots are case-sensitive and do not match a remote share',
+    ['/tmp/Case', '/tmp/case', '/tmp/Case2', '/', '//host/share', ''].map((cwd) =>
+      A.projectOfPath(cwd, [{ id: 'root', path: '/' }, { id: 'case', path: '/tmp/Case/' }])),
+    ['case', 'root', 'root', 'root', '', '']);
   const PR = [{ id: 'p1', path: '/u/code/app' }, { id: 'p2', path: '/u/code/app/sub' }, { id: 'p3', path: '/u/code/apple' }];
   eq('v7 project of a folder: the longest project that holds it; a name that only starts the same is not it; none -> ""',
     ['/u/code/app', '/u/code/app/src/x', '/u/code/app/sub/y', '/u/code/apple/', '/u/code/ap', ''].map((c) => A.projectOfPath(c, PR)), ['p1', 'p1', 'p2', 'p3', '', '']);

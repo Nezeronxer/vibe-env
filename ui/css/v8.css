@@ -65,7 +65,7 @@
 
 /* ---------- the head of the sessions: the mark, the project ---------- */
 .rail7-brand::before { content: none; }
-.rail7-logo { width: 20px; height: 20px; color: var(--amber); fill: var(--canvas); filter: drop-shadow(0 0 8px var(--glow)); transition: color var(--t2) var(--ease); }
+.ns-icon { display: block; flex: none; user-select: none; }
 .rail7-brand > span { font: 600 14px var(--sans); letter-spacing: -.01em; }
 .rail7-proj { padding: 0 2px; }
 .rail7-proj .pj-pick { display: block; margin: 0; }
@@ -239,6 +239,45 @@
 .t8-gh.on { color: var(--ink); border-color: var(--line2); background: var(--raised); }
 .t8-gh.on .ic { color: var(--amber); }
 @media (max-width: 1100px) { .gh8-col { flex-basis: 260px; } }
+
+/* Preserve the entire pane in a split-screen or narrow desktop window. */
+.agents-drawer { display: contents; }
+.t8-agents, .agents-scrim { display: none; }
+@media (max-width: 760px) {
+  .t8-agents { display: inline-flex; flex: none; align-items: center; gap: 6px; min-height: 28px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--line2); color: var(--ink); background: var(--raised); font: 500 12px var(--sans); cursor: pointer; }
+  .t8-agents:hover, .t8-agents[aria-expanded="true"] { border-color: var(--amber); }
+  .t8-agents .ic { width: 14px; height: 14px; color: var(--amber); }
+  .agents-drawer { display: none; }
+  .agents-open .agents-scrim { display: block; position: absolute; inset: calc(36px + var(--gap)) 0 0; z-index: 20; background: color-mix(in srgb, var(--canvas) 68%, transparent); }
+  .agents-open .agents-drawer { position: absolute; top: calc(36px + var(--gap)); bottom: 0; left: 0; display: flex; gap: var(--gap); width: min(340px, 100%); z-index: 21; background: var(--canvas); border-radius: var(--radius-pane); box-shadow: var(--shadow); }
+  .agents-drawer .rail7 { flex: 1; min-width: 0; }
+}
+@media (max-width: 1030px) {
+  .ws7-body { position: relative; }
+  .ws7-body .gh8-col:not([hidden]) { position: absolute; inset: 0 0 0 auto; width: min(360px, 100%); z-index: 10; background: var(--raised); box-shadow: var(--shadow); }
+}
+@media (max-width: 720px) {
+  .bar .t-barbtn span:not(.t-glyph) { display: none; }
+  .bar .bar-r { margin-left: 0; gap: 2px; }
+  .bar-r .bm { padding: 0 5px; }
+  .bar-r .mod { flex-shrink: 0; }
+}
+@media (max-width: 540px) {
+  .t8-gh span, .bar .bar-l, .pane-h .pane-sub { display: none; }
+  .bar:has(> .bar-c:not(:empty)) { display: flex; justify-content: space-between; gap: 6px; }
+  .bar .bar-r { overflow-x: auto; scrollbar-width: none; }
+  .pane-h .pt.pt-l { padding: 0 5px; }
+  .pane-h .pt.pt-l:not(.chg7-toggle) span { display: none; }
+  .convo.blank { overflow-y: auto; }
+  .convo.blank .examples { display: flex; flex-wrap: wrap; gap: 6px; }
+  .convo.blank .examples .ex { padding: 6px 9px; }
+  .convo.blank .examples .ex span { display: none; }
+  .convo.blank .newchat-empty h2 { font-size: 23px; }
+}
+@media (max-width: 375px) {
+  .bar-r .mod-palette { display: none; }
+  .bar-r .bm { padding: 0 3px; }
+}
 @media (prefers-reduced-motion: reduce) { .gh8-ck.run { animation: none; } }
 
 /* ---------- the live mark of the agent in the corner (Claude keeps Clawd) ---------- */

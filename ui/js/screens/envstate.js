@@ -10,7 +10,7 @@
     const env = st.env(ctx.params.env);
     const box = h('section', { class: 'missing' });
     root.append(h('div', { class: 'missing-wrap' }, box));
-    const recheck = async () => { try { await st.reloadEnvs(); NS.nav('env', { env: env.id }); } catch (e) { fail(e); } };
+    const recheck = async () => { try { await st.reloadEnvs(true); NS.nav('env', { env: env.id }); } catch (e) { fail(e); } };
     const call = NS.api.call;
 
     function missing() {

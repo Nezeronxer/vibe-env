@@ -38,11 +38,25 @@ fn a_newer_release_shows_the_bar_once_closed_it_stays_closed_until_the_next_vers
     assert!(r.due(now + Duration::hours(24)));
 
     r.dismiss("0.2.0");
+    assert!(r.view("0.1.0", Some(FEED)).available, "dismissal only hides the bar");
     assert!(!r.check(&f, Some(FEED), "0.1.0", now).show, "closed: not back for the same version");
     assert!(!Releases::new(d.path()).view("0.1.0", Some(FEED)).show, "kept after a restart");
     f.set(FEED, Ok(FetchOut { status: 200, body: answer("0.3.0").into(), etag: None }));
     assert!(r.check(&f, Some(FEED), "0.1.0", now).show, "a newer version shows again");
     assert!(!r.check(&f, Some(FEED), "0.3.0", now).show, "the version that runs is not news");
+}
+
+#[test]
+fn an_older_public_build_is_not_offered_to_a_newer_local_installation() {
+    let d = tempfile::tempdir().unwrap();
+    let r = Releases::new(d.path());
+    let f = FakeFetch::new().with(FEED, answer("v1.9.9"));
+    let v = r.check(&f, Some(FEED), "2.0.1", Local::now());
+    assert_eq!(v.latest.as_deref(), Some("1.9.9"));
+    assert!(!v.available && !v.show);
+    assert!(!r.view("1.9.9", Some(FEED)).available);
+    assert!(!r.view("1.0.0", None).available);
+    assert!(r.view("1.9.8", Some(FEED)).available);
 }
 
 #[test]

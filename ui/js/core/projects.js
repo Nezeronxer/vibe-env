@@ -86,85 +86,167 @@
       const name = h('input', { type: 'text', class: 'pj-name', placeholder: t('pj.name_ph'), 'aria-label': t('pj.name'), autocomplete: 'off', spellcheck: 'false' });
       const err = h('small', { class: 'pj-err', role: 'alert', hidden: true });
       const make = h('button', { type: 'button', class: 'btn primary', text: t('pj.make'), disabled: true });
-      const bad = (v) => /[\\/]/.test(v) || /^\.+$/.test(v);
-      const sync = () => { const v = name.value.trim(); make.disabled = busy || !parent || !v; err.hidden = true; if (v && bad(v)) { err.textContent = t('err.bad_project_name'); err.hidden = false; make.disabled = true; } };
+      const windows = /Win/i.test(navigator.platform || '');
+      const invalid = (v) => {
+        if (/[\\/]/.test(v) || /^\.+$/.test(v)) return 'err.bad_project_name';
+        if (windows && (/[<>:"|?*\x00-\x1f]|\.$/.test(v) || /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]) *(?:\.|$)/i.test(v))) return 'err.windows_project_name';
+        return null;
+      };
+      const sync = () => {
+        const v = name.value.trim(), problem = invalid(v);
+        make.disabled = busy || !parent || !v || !!problem;
+        err.textContent = problem ? t(problem) : '';
+        err.hidden = !problem;
+      };
       const choose1 = h('button', { type: 'button', class: 'btn sm', text: t('pj.choose'), onclick: async () => { const p = await pickFolder(); if (p) { parent = p; where.textContent = p; where.title = p; sync(); name.focus(); } } });
       const go = async () => {
         if (make.disabled) return;
-        busy = true; sync();
+        busy = true; name.disabled = choose1.disabled = cancel.disabled = true; sync();
         try {
           const p = await NS.api.call('create_project', { parent, name: name.value.trim() });
           NS.storage.set('ns.projParent', parent);
           NS.store.s.projects = await NS.api.call('list_projects');
           choose(p.id);
           done(p);
-        } catch (e) { busy = false; sync(); err.textContent = NS.errHuman(NS.api.errText(e)); err.hidden = false; }
+        } catch (e) { busy = false; name.disabled = choose1.disabled = cancel.disabled = false; sync(); name.focus(); err.textContent = NS.errHuman(NS.api.errText(e)); err.hidden = false; }
       };
       name.addEventListener('input', sync);
       name.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); go(); } });
       make.onclick = go;
+      const cancel = h('button', { type: 'button', class: 'btn', text: t('dlg.cancel'), onclick: () => done(null) });
       dlg.replaceChildren(h('h2', { text: t('pj.new_title') }), h('p', { text: t('pj.new_text') }),
         h('div', { class: 'pj-f' }, h('span', { text: t('pj.where') }), h('div', { class: 'pj-row' }, where, choose1)),
         h('label', { class: 'pj-f' }, h('span', { text: t('pj.name') }), name), err,
-        h('div', { class: 'dlg-acts' }, h('button', { type: 'button', class: 'btn', text: t('dlg.cancel'), onclick: () => done(null) }), make));
-      dlg.oncancel = () => resolve(null);
+        h('div', { class: 'dlg-acts' }, cancel, make));
+      dlg.oncancel = (e) => { if (busy) e.preventDefault(); else resolve(null); };
       dlg.showModal();
+      name.focus();
     });
   }
 
+  const PIN_KEY = 'ns.projects.pinned';
+  function pinned() {
+    try {
+      const ids = JSON.parse(NS.storage.get(PIN_KEY) || '[]');
+      return new Set(Array.isArray(ids) ? ids : []);
+    } catch { return new Set(); }
+  }
+  // Keep the user's existing project order within each group. Pinning never changes the active project.
+  function ordered(ids = pinned()) {
+    const all = NS.store.s.projects;
+    return [...all.filter(p => ids.has(p.id)), ...all.filter(p => !ids.has(p.id))];
+  }
   // the project drop-down of a new chat (F11): recent projects, "Открыть папку…", "Создать проект…". Looks like the model menu of F7.
   // -> { el: the button with its menu, open(), close() }; onPick(project) fires after every choice, also after open / create
   // opts.plain (v8, the head of the agents column): the button says just the project name
   function picker(getId, onPick, opts) {
     const st = NS.store, S = st.s;
-    const btn = h('button', { type: 'button', class: 'pj-btn', 'aria-haspopup': 'menu', 'aria-expanded': 'false' });
-    const pop = h('div', { class: 'pop pj-pop', role: 'menu', 'aria-label': t('chat.project'), hidden: true });
+    const btn = h('button', { type: 'button', class: 'pj-btn', 'aria-haspopup': 'dialog', 'aria-expanded': 'false' });
+    const pop = h('div', { class: 'pop pj-pop', role: 'dialog', 'aria-label': t('chat.project'), hidden: true });
     const el = h('div', { class: 'pj-pick' }, btn, pop);
     const rows = () => [...pop.querySelectorAll('.mrow')];
+    const search = h('input', { class: 'pj-search', type: 'text', spellcheck: false, autocorrect: 'off', autocomplete: 'off',
+      placeholder: t('pj.search'), 'aria-label': t('pj.search'), oninput: () => drawList() });
+    const list = h('div', { class: 'mm-list' });
+    const pending = new Map();
     function label() {
       const p = st.project(getId());
       clear(btn).append(ic('i-branch', 'pj-ic'), h('span', { class: 'pj-t', text: p ? (opts && opts.plain ? p.name : t('pj.cur', { name: p.name })) : t('pj.pick') }), ic('i-chev', 'chev'));
       btn.classList.toggle('empty', !p);
     }
-    function close(refocus) { const was = !pop.hidden; pop.hidden = true; btn.setAttribute('aria-expanded', 'false'); if (was && refocus) btn.focus(); }
+    // Keep folder actions inside the pane, even when the picker is in the middle of a chat.
+    function fit() {
+      if (pop.hidden || !el.isConnected) return;
+      const bounds = el.closest('.pane, .rail7')?.getBoundingClientRect();
+      const space = Math.min(window.innerHeight, bounds?.bottom ?? Infinity) - el.getBoundingClientRect().bottom - 14;
+      const limit = Math.min(window.innerHeight * 0.6, (bounds?.height ?? window.innerHeight) - 16);
+      const height = Math.min(limit, Math.max(space, 235));
+      NS.setVars(pop, { 'max-height': height + 'px', 'margin-top': Math.min(0, space - height) + 'px' });
+    }
+    const resize = new ResizeObserver(fit);
+    function close(refocus) {
+      const was = !pop.hidden;
+      resize.disconnect(); pop.hidden = true; btn.setAttribute('aria-expanded', 'false');
+      if (was && refocus) btn.focus();
+    }
     const pick = (p) => { if (!p) return; close(true); choose(p.id); if (onPick) onPick(p); label(); };
     function row(o) {
-      const r = h('div', { class: 'mrow' + (o.on ? ' on' : ''), role: 'menuitem', tabIndex: -1, title: o.tip || null, onclick: o.run,
-        onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); o.run(); } } },
+      const r = h('button', { type: 'button', class: 'mrow' + (o.on ? ' on' : ''), title: o.tip || null,
+        'aria-current': o.on ? 'true' : null, onclick: o.run },
       h('span', { class: 'mn' }, o.title, o.sub ? h('small', { class: 'pj-sub', text: o.sub }) : null), o.small ? h('small', { text: o.small }) : null,
       h('span', { class: 'mck', 'aria-hidden': 'true' }, o.on ? ic('i-check') : null));
       return r;
     }
-    function draw() {
-      const cur = getId(), list = h('div', { class: 'mm-list' });
-      list.append(h('h4', { class: 'mgroup' }, t('pj.recent')));
-      if (!S.projects.length) list.append(h('p', { class: 'hint', text: t('pj.none') }));
-      for (const p of S.projects) {
-        const repo = S.repos.get(p.id);
-        const gone = repo === null || (!!repo && repo.is_repo === false);      // the folder was deleted or moved (repo_info refuses it): say so instead of a branch
-        list.append(row({ on: p.id === cur, title: p.name, sub: p.path, tip: p.path, small: gone ? t('pj.gone') : repo ? repo.current_branch || p.base_branch : p.base_branch, run: () => pick(p) }));
-        if (!S.repos.has(p.id)) st.loadRepo(p.id).then(() => { if (!pop.hidden) draw(); }).catch(() => {});
+    function drawList() {
+      const cur = getId(), ids = pinned();
+      const candidates = ordered(ids);
+      const matches = window.NSAgents.filterFiles(candidates, search.value, p => p.name + ' ' + p.path);
+      clear(list);
+      if (!matches.length) list.append(h('p', { class: 'hint', role: 'status', text: t(S.projects.length ? 'pj.no_match' : 'pj.none') }));
+      let group;
+      for (const p of matches) {
+        const fixed = ids.has(p.id);
+        if (group !== fixed) {
+          group = fixed;
+          list.append(h('h4', { class: 'mgroup' }, t(fixed ? 'pj.pinned' : 'pj.recent')));
+        }
+        const label = t(fixed ? 'pj.unpin' : 'pj.pin', { name: p.name });
+        const pin = h('button', { type: 'button', class: 'pj-pin', dataset: { id: p.id }, title: label, 'aria-label': label,
+          'aria-pressed': String(fixed), onclick: e => {
+            e.stopPropagation();
+            const saved = pinned();
+            if (fixed) saved.delete(p.id); else saved.add(p.id);
+            NS.storage.set(PIN_KEY, JSON.stringify([...saved]));
+            drawList();
+            [...list.querySelectorAll('.pj-pin')].find(x => x.dataset.id === p.id)?.focus();
+          } }, ic('i-star'));
+        const branch = repo => repo === null || repo?.is_repo === false ? t('pj.gone') : repo?.current_branch || p.base_branch;
+        const item = row({ on: p.id === cur, title: p.name, sub: p.path, tip: p.path, small: branch(S.repos.get(p.id)) || '…', run: () => pick(p) });
+        list.append(h('div', { class: 'pj-entry' }, item, pin));
+        // A slow Git lookup should never replace the search field or move keyboard focus.
+        if (!S.repos.has(p.id)) {
+          if (!pending.has(p.id)) pending.set(p.id, st.loadRepo(p.id).finally(() => pending.delete(p.id)));
+          pending.get(p.id).then(repo => {
+            if (item.isConnected) item.querySelector(':scope > small').textContent = branch(repo) || '';
+          }).catch(() => {});
+        }
       }
+    }
+    function open() {
+      search.value = '';
+      search.hidden = S.projects.length < 4;
+      drawList();
       const foot = h('div', { class: 'mm-foot', role: 'group' },
         row({ title: t('pj.open'), run: async () => { close(); const p = await addByDialog(); if (p) pick(p); } }),
         row({ title: t('pj.create'), run: async () => { close(); const p = await createDialog(); if (p) pick(p); } }),
         row({ title: t('pj.github'), run: async () => { close(); const p = await NS.projects.githubDialog(); if (p) pick(p); } }));
-      clear(pop).append(list, foot);
+      clear(pop).append(search, list, foot);
+      pop.hidden = false;
+      btn.setAttribute('aria-expanded', 'true');
+      fit();
+      resize.observe(el.closest('.pane, .rail7') || el);
+      (search.hidden ? rows().find(r => r.classList.contains('on')) || rows()[0] : search).focus();
     }
-    function open() { draw(); pop.hidden = false; btn.setAttribute('aria-expanded', 'true'); (rows().find((r) => r.classList.contains('on')) || rows()[0]).focus(); }
     btn.onclick = (e) => { e.stopPropagation(); if (pop.hidden) open(); else close(); };
     pop.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') { e.stopPropagation(); close(true); return; }
+      if (e.isComposing) return;
+      if (e.key === 'Escape') {
+        e.preventDefault(); e.stopPropagation();
+        if (search.value) { search.value = ''; drawList(); search.focus(); } else close(true);
+        return;
+      }
+      if (e.target === search && e.key === 'Enter') { e.preventDefault(); list.querySelector('.mrow')?.click(); return; }
       if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
       e.preventDefault();
-      const rs = rows(), at = rs.indexOf(document.activeElement), n = e.key === 'ArrowDown' ? at + 1 : at - 1;
+      const rs = rows(), at = rs.indexOf(e.target.closest('.pj-entry')?.querySelector('.mrow') || e.target), n = e.key === 'ArrowDown' ? at + 1 : at - 1;
+      if (n === -1 && !search.hidden) search.focus();
       if (rs[n]) rs[n].focus();
     });
     const onDoc = (e) => { if (!el.isConnected) return; if (!el.contains(e.target)) close(); };
     document.addEventListener('click', onDoc);
     label();
-    return { el, open, close, label, destroy: () => document.removeEventListener('click', onDoc) };   // 19: the pane that made it removes it
+    return { el, open, close, label, destroy: () => { resize.disconnect(); document.removeEventListener('click', onDoc); } };
   }
 
-  NS.projects = { addByPath, addByDialog, pickFolder, confirm, gitUnseen, trustGit, current, choose, createDialog, picker };
+  NS.projects = { addByPath, addByDialog, pickFolder, confirm, gitUnseen, trustGit, current, choose, ordered, createDialog, picker };
 })();

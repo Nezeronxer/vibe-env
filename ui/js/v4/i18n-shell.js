@@ -8,7 +8,6 @@
     'q.gates': 'Проверки', 'step.gates': 'Проверки', 'step.merge': 'Merge', 'role.gate': 'Проверки',
     'card.merged': 'Смержено в main: {sha}', 'card.merge_blocked': 'Merge ждёт, пока main станет чистой.',
     'chk.no_tests': 'тестов в проекте нет - прошли остальные проверки и ревьюер',
-    'git.d': 'Nightshift работает через git: ветки, проверки и merge. Поставь его и вернись в окно - экран обновится сам.',
     'ph.kits': 'Конфиги', 'err.hidden_file_committed': 'Агент закоммитил скрытый файл, merge остановлен',
     'err.protected_file_committed': 'В ветке задачи ключ или .env ({detail}) - «Защищённые пути» не дают его смержить, запушить или отправить в PR',
     'factory.pipe': 'Merge-очередь', 'factory.pipe_d': 'По одному: rebase, тесты, merge в main',

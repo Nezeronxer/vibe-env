@@ -73,7 +73,12 @@
   listen('new-model', onNewModel);
   listen('cli-updated', (p) => { if (p) pop(t('upd.done', { env: envName(p.env), from: p.from || '?', to: p.to || '?' })); });
   listen('cli-update-failed', (p) => { if (p) pop(t('upd.failed', { env: envName(p.env), back: p.rolled_back ? t('upd.failed_back') : '' }), [], { bad: true, code: (p.cmd || []).join(' ') }); });
-  listen('cli-update-available', (p) => { if (p) pop(t('upd.available', { env: envName(p.env), from: p.from || '?', to: p.to || '?' }), [{ label: t('upd.update', { v: p.to }), run: () => call('cli_update', { env: p.env }) }]); });
+  listen('cli-update-available', (p) => {
+    if (!p) return;
+    if (p.major) { pop(envName(p.env) + ' · ' + t('upd.major', { v: p.to })); return; }
+    pop(t('upd.available', { env: envName(p.env), from: p.from || '?', to: p.to || '?' }),
+      [{ label: t('upd.update', { v: p.to }), run: () => call('cli_update', { env: p.env }) }]);
+  });
 
   // ---------- Settings → Среды ----------
   const fmtAt = (iso) => { try { return new Date(iso).toLocaleString(window.NSI18n.lang() === 'en' ? 'en-GB' : 'ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); } catch (e) { return iso; } };
@@ -91,9 +96,9 @@
         return;
       }
       if (!alive()) return;
-      const newer = s.latest && s.installed && s.latest !== s.installed;
+      const newer = s.available;
       const check = h('button', { type: 'button', class: 'btn sm', text: t('upd.check'), onclick: async () => { check.disabled = true; check.textContent = t('upd.checking'); await load(true); } });
-      const upd = newer ? h('button', { type: 'button', class: 'btn sm primary', text: t('upd.update', { v: s.latest }), onclick: async () => {
+      const upd = newer && !s.major && s.cmd?.length ? h('button', { type: 'button', disabled: !!s.updating, class: 'btn sm primary', text: t('upd.update', { v: s.latest }), onclick: async () => {
         upd.disabled = true; upd.textContent = t('upd.updating');
         try { await call('cli_update', { env: env.id }); } catch (e) { fail(e); }
         if (alive()) { load(); loadHist(); }
@@ -104,7 +109,8 @@
         K.row({ text: t('upd.method'), icon: 'l-wrench' }, s.cmd && s.cmd.length ? t('upd.cmd') + ': ' + s.cmd.join(' ') : '', h('span', { text: t('upd.m.' + (s.method || 'unknown')) })),
         K.row({ text: t('upd.mode'), icon: 'l-refresh-cw' }, t('upd.mode_d'), K.segment([['auto', t('upd.auto')], ['notify', t('upd.notify')], ['off', t('upd.off')]], s.mode || 'auto', t('upd.mode'), (v) => call('cli_update_mode', { env: env.id, mode: v }))),
         K.row('', '', check, upd));
-      if (fresh) NS.shell.toast(newer ? t('upd.available', { env: env.name, from: s.installed, to: s.latest }) : t('upd.fresh'));
+      if (fresh) NS.shell.toast(newer ? t('upd.available', { env: env.name, from: s.installed, to: s.latest }) :
+        t(s.installed && s.latest ? 'upd.fresh' : 'upd.unavailable'));
     }
     async function loadHist() {
       let list = [];

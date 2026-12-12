@@ -85,3 +85,9 @@ body.t-window { background: var(--canvas); }
 .t-dead-card p { font-size: 12.5px; color: var(--ink2); }
 .t-dead-b { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; justify-content: center; }
 .t-dead-b .btn { height: 28px; font-size: 12.5px; }
+.t-body:has(.t-dead.can-review:not([hidden])) { flex-direction: column; }
+.t-dead.can-review { position: relative; inset: auto; padding: 0; max-height: 60%; overflow-y: auto; pointer-events: auto; }
+.t-dead.can-review:not([hidden]) { display: block; }
+.can-review .t-dead-card { width: 100%; max-width: none; padding: 12px; box-shadow: none; border: 0; border-top: 1px solid var(--line); border-radius: 0; overflow-wrap: anywhere; }
+.can-review .t-dead-b { margin-top: 2px; }
+.pane:has(.chg7) .t-body .t-dead:not([hidden]) { display: none; }

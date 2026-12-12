@@ -2,7 +2,7 @@ name: Release
 
 # Builds installers when a tag v* is pushed and attaches them to a DRAFT release:
 # macOS .dmg (universal: arm64 + x64 in one), Windows setup .exe + .msi, Linux .AppImage, .deb, .rpm, plus SHA256SUMS.
-# Nothing here runs until the repository is published and a tag is pushed.
+# Publish the draft only after checking the artifacts and the release notes.
 
 on:
   push:
@@ -23,6 +23,11 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ github.ref_name }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify the release version
+        run: node scripts/check-version.js "$TAG"
       - name: Create the draft release
         id: create
         run: |
@@ -42,6 +47,9 @@ jobs:
             bundles: app,dmg
           - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
+            bundles: deb,rpm,appimage
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
             bundles: deb,rpm,appimage
           - os: windows-latest
             target: x86_64-pc-windows-msvc
@@ -63,7 +71,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential pkg-config libssl-dev libxdo-dev librsvg2-dev \
-            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev patchelf
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev patchelf \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good
 
       - name: Rust targets (macOS builds both architectures on one runner)
         if: runner.os == 'macOS'
@@ -104,11 +113,20 @@ jobs:
           releaseId: ${{ needs.release.outputs.release_id }}
           args: --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
 
+      - name: Verify the AppImage contains WebKit audio plugins
+        if: runner.os == 'Linux'
+        run: |
+          image=$(realpath target/${{ matrix.target }}/release/bundle/appimage/*.AppImage)
+          cd "$(mktemp -d)"
+          "$image" --appimage-extract 'usr/lib/gstreamer-1.0/libgst*.so' > /dev/null
+          test -s squashfs-root/usr/lib/gstreamer-1.0/libgstapp.so
+          test -s squashfs-root/usr/lib/gstreamer-1.0/libgstautodetect.so
+
       - name: Keep the AppImage for the distro smoke test
         if: runner.os == 'Linux'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: appimage
+          name: appimage-${{ matrix.target }}
           path: target/${{ matrix.target }}/release/bundle/appimage/*.AppImage
           if-no-files-found: error
 
@@ -136,7 +154,8 @@ jobs:
         shell: pwsh
         run: |
           $setup = Get-ChildItem setup\*-setup.exe | Select-Object -First 1
-          Start-Process $setup.FullName -ArgumentList '/S' -Wait
+          $result = Start-Process $setup.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($result.ExitCode -ne 0) { throw "installer exit code $($result.ExitCode)" }
           $exe = Get-ChildItem "$env:LOCALAPPDATA\Nightshift", "$env:LOCALAPPDATA\Programs\Nightshift" -Filter *.exe -Recurse -ErrorAction SilentlyContinue |
             Where-Object { $_.Name -notmatch 'uninstall' } | Select-Object -First 1
           if (-not $exe) { Get-ChildItem $env:LOCALAPPDATA -Depth 2 | Out-String | Write-Host; throw 'installed exe not found' }
@@ -144,6 +163,11 @@ jobs:
           $p = Start-Process $exe.FullName -PassThru
           Start-Sleep 20
           if ($p.HasExited) { throw "the app exited with code $($p.ExitCode)" }
+          $p.Refresh()
+          if ($p.MainWindowHandle -eq 0) { throw "Nightshift did not create its main window" }
+          $webview = Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe' AND ParentProcessId = $($p.Id)"
+          if (-not $webview) { throw "no WebView2 process for Nightshift" }
+          Write-Host "Nightshift window and WebView2 are running"
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
           $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
@@ -166,21 +190,24 @@ jobs:
       matrix:
         include:
           - image: ubuntu:22.04
-            install: apt-get update && apt-get install -y --no-install-recommends xvfb libgtk-3-0 libwebkit2gtk-4.1-0 libayatana-appindicator3-1 ca-certificates
+            install: apt-get update && apt-get install -y --no-install-recommends xvfb xauth libgtk-3-0 libwebkit2gtk-4.1-0 libayatana-appindicator3-1 ca-certificates
+          - image: ubuntu:24.04
+            arch: arm64
+            install: apt-get update && apt-get install -y --no-install-recommends xvfb xauth libgtk-3-0t64 libwebkit2gtk-4.1-0 libayatana-appindicator3-1 ca-certificates
           - image: fedora:latest
             install: dnf install -y xorg-x11-server-Xvfb gtk3 webkit2gtk4.1 libappindicator-gtk3
           - image: archlinux:latest
             install: pacman -Syu --noconfirm xorg-server-xvfb gtk3 webkit2gtk-4.1 libayatana-appindicator
           - image: opensuse/tumbleweed:latest
             install: zypper --non-interactive install xvfb-run gtk3 libwebkit2gtk-4_1-0 libayatana-appindicator3-1
-    runs-on: ubuntu-22.04
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-22.04' }}
     permissions:
       contents: read
     container: ${{ matrix.image }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: appimage
+          name: appimage-${{ matrix.arch == 'arm64' && 'aarch64' || 'x86_64' }}-unknown-linux-gnu
           path: appimage
       - name: Install runtime libraries and a virtual display
         run: ${{ matrix.install }}
@@ -208,13 +235,21 @@ jobs:
         run: |
           mkdir assets && cd assets
           gh api --paginate "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets" \
-            --jq '.[] | select(.name | test("\\.(dmg|deb|rpm|AppImage|exe|msi)$")) | "\(.id) \(.name)"' > list.txt
+            --jq '.[] | select(.name | test("\\.(dmg|deb|rpm|AppImage|exe|msi|tar\\.gz)$")) | "\(.id) \(.name)"' > list.txt
           [ -s list.txt ] || { echo "no installer assets in release $RELEASE_ID" >&2; exit 1; }
           while read -r id name; do
             gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$id" > "$name"
           done < list.txt
           rm list.txt
+          for suffix in _universal.dmg _x64-setup.exe '_x64_*.msi' _amd64.deb _arm64.deb .x86_64.rpm .aarch64.rpm _amd64.AppImage _aarch64.AppImage; do
+            mapfile -t matches < <(compgen -G "Nightshift*${suffix}")
+            if [ "${#matches[@]}" -ne 1 ] || [ ! -s "${matches[0]}" ]; then
+              echo "Missing or ambiguous installer for $suffix" >&2
+              exit 1
+            fi
+          done
           sha256sum -- * > SHA256SUMS
+          sha256sum -c SHA256SUMS
           cat SHA256SUMS
           curl --proto '=https' --tlsv1.2 -fsS -X POST \
             -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: text/plain" \

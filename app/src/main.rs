@@ -406,7 +406,9 @@ fn start_timers(app: &AppHandle, hub: &Arc<Hub>) {
         loop {
             if tick.is_multiple_of(10) {
                 // every 5 minutes (tick = 30 s)
-                hb.recheck_envs();
+                if hb.recheck_envs() {
+                    let _ = h.emit("envs-refreshed", ());
+                }
                 check_tray_host(&h);
                 if tick == 0 {
                     // the envs are known now: what one CLI has goes into the others (Settings.spread_kits)
@@ -1098,6 +1100,12 @@ fn build_app(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         "quit" => quit(app),
         _ => {}
     });
+    #[cfg(target_os = "macos")]
+    {
+        let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png"))?;
+        tb = tb.icon(icon).icon_as_template(true);
+    }
+    #[cfg(not(target_os = "macos"))]
     if let Some(icon) = app.default_window_icon() {
         tb = tb.icon(icon.clone());
     }
@@ -1196,9 +1204,9 @@ enum MenuEntry {
 /// item with one of them would take it first. No other item of the menu uses them.
 #[cfg(any(target_os = "macos", test))]
 const CLOSE_WINDOW_KEY: &str = "Shift+CmdOrCtrl+W";
-#[cfg(any(target_os = "macos", test))]
+#[cfg(target_os = "macos")]
 const CLOSE_WINDOW_ID: &str = "close_window";
-#[cfg(any(target_os = "macos", test))]
+#[cfg(target_os = "macos")]
 const QUIT_ID: &str = "app_quit";
 
 /// The menu bar: the app, Edit (copy / paste work in the fields), View, Window.
@@ -1364,8 +1372,11 @@ fn main() {
             tauri::WindowEvent::Focused(true) => {
                 if let Some(st) = w.app_handle().try_state::<App>() {
                     let hb = st.hub.clone();
+                    let handle = w.app_handle().clone();
                     std::thread::spawn(move || {
-                        hb.recheck_envs();
+                        if hb.recheck_envs() {
+                            let _ = handle.emit("envs-refreshed", ());
+                        }
                     });
                 }
             }

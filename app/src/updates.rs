@@ -4,7 +4,6 @@
 //! rolled_back, cmd}`, `cli-update-available{env, from, to, major}`, `new-model{env, id, name, auto}`, `catalog-changed`.
 use crate::hub::{e2s, lk, Hub, Res};
 use crate::App;
-use nightshift_core::models::version_cmp;
 use nightshift_core::net::CurlFetch;
 use nightshift_core::updates::{Mode, UpdateError, Updates};
 use serde_json::{json, Value};
@@ -43,6 +42,7 @@ fn run_update(app: &AppHandle, u: &Updates, env: &str) -> bool {
             let _ = app.emit("cli-update-failed", json!({ "env": env, "from": log.from, "to": log.to, "error": "update_failed", "rolled_back": log.rolled_back, "cmd": cmd }));
             false
         }
+        Err(UpdateError::AlreadyCurrent(_)) => false,
         Err(UpdateError::MajorJump { from, to }) => {
             let _ = app.emit("cli-update-available", json!({ "env": env, "from": from, "to": to, "major": true }));
             false
@@ -82,7 +82,7 @@ fn pass(app: &AppHandle, hub: &Arc<Hub>, told: &Mutex<BTreeSet<String>>, lists: 
         let Ok(st) = u.check(&env) else { continue };
         // no public latest (Cursor) = the CLI's own auto-update does it
         let (Some(from), Some(to)) = (st.installed.clone(), st.latest.clone()) else { continue };
-        if version_cmp(&to, &from).is_le() {
+        if !st.available {
             continue;
         }
         if mode == Mode::Notify || st.major {

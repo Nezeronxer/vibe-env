@@ -364,15 +364,23 @@
       if (saved) { note('── ' + t('term.restored') + ' ──'); note(t('term.again')); setState('done'); drawDead(0); }
       else start(true);
     }
-    // F8: the process is gone - a plain card in the middle of the output with the two things to do
+    // Keep an agent's final output readable and make its separate copy easy to review.
     function drawDead(code) {
       const name = pane.env && NS.store.env(pane.env) ? NS.store.env(pane.env).name : t('term.kind');
-      clear(dead).append(h('div', { class: 't-dead-card' }, h('b', { text: t('term.dead_t', { name }) }), h('p', { text: t('term.dead_d', { code: code == null || code < 0 ? t('term.signal') : code }) }),
-        h('div', { class: 't-dead-b' }, h('button', { type: 'button', class: 'btn primary sm t-dead-run', text: t('term.dead_run'), onclick: () => { restart(); term.focus(); } }),
+      const review = !!(!WIN && pane.cwd && pane.branch && NS.agents);
+      const done = review && code === 0;
+      dead.classList.toggle('can-review', review);
+      clear(dead).append(h('div', { class: 't-dead-card' }, h('b', { text: t(done ? 'term.finished' : 'term.dead_t', { name }) }),
+        done ? null : h('p', { text: t('term.dead_d', { code: code == null || code < 0 ? t('term.signal') : code }) }),
+        h('div', { class: 't-dead-b' },
+          review ? h('button', { type: 'button', class: 'btn sm t-dead-review' + (done ? ' primary' : ''), text: t('term.review'),
+            onclick: (event) => NS.agents.changesPanel(pane, box.closest('.pane'), event.currentTarget) }) : null,
+          h('button', { type: 'button', class: 'btn sm t-dead-run' + (done ? '' : ' primary'), text: t('term.dead_run'), onclick: () => { restart(); term.focus(); } }),
           WIN ? null : h('button', { type: 'button', class: 'btn sm t-dead-x', text: t('term.dead_close'), onclick: () => { if (NS.tabs && NS.tabs.closePane) NS.tabs.closePane(pane.id); } }))));
       dead.hidden = false;
     }
     function drawGone() {
+      dead.classList.remove('can-review');
       clear(dead).append(h('div', { class: 't-dead-card' }, h('b', { text: t('term.cwd_gone_t') }), h('p', { text: pane.cwd || '' }),
         h('div', { class: 't-dead-b' }, h('button', { type: 'button', class: 'btn sm t-dead-run', text: t('term.dead_run'), onclick: () => { restart(); term.focus(); } }),
           h('button', { type: 'button', class: 'btn primary sm t-dead-x', text: t('term.dead_close'), onclick: () => { if (NS.tabs && NS.tabs.closePane) NS.tabs.closePane(pane.id); } }))));
@@ -801,7 +809,7 @@
     const mod = modKey(e), code = e.code || '';
     let hit = true;
     if (mod && e.shiftKey && !e.altKey && code === 'KeyT') openTerm();
-    else if (mod && !e.altKey && code === 'KeyF' && (mac() ? !e.shiftKey : e.shiftKey) && v) v.openFind();
+    else if (mod && !e.altKey && code === 'KeyF' && (mac() ? !e.shiftKey : e.shiftKey) && v && !e.target.closest?.('.chg7')) v.openFind();
     else if (mod && e.altKey && !e.shiftKey && code === 'KeyI') toggleBroadcast();
     else if (mod && !e.altKey && code === 'KeyN' && !WIN && (mac() ? !e.shiftKey : e.shiftKey || !inTerm)) newWindow();   // Linux: Ctrl+N in a shell is its history
     else if (mod && e.shiftKey && !e.altKey && code === 'KeyW') offWindow();

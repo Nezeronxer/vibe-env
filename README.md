@@ -1,39 +1,55 @@
-# Nightshift
+# <img src="ui/icons/nightshift.svg" width="36" height="36" alt=""> Nightshift 2.0
 
 [Русская версия](README.ru.md)
 
-**A desktop app that hands coding work to your agent CLIs and stays quiet until it needs a human decision.**
+**Nightshift runs your coding agents on the desktop.** Open a project, describe a task in chat and review changes before merging them into the main branch.
 
-> Nightshift is a working name (see [Renaming](#renaming)). Repository: https://github.com/Nezeronxer/vibe-env
+[Download Nightshift](https://github.com/Nezeronxer/vibe-env/releases/latest) · [Release history](CHANGELOG.md) · [Install](#install) · [Build from source](#build-from-source)
 
-![Main screen: chat with Claude Code, a task waiting for you, limit bars on top](docs/screenshot-main-dark.png)
+## Quick start
 
-The screenshot shows the main screen with dev-mock data, not a real project. A light theme is in
-[`docs/screenshot-main-light.png`](docs/screenshot-main-light.png).
+1. Open Nightshift. Choose a folder, drop one into the window, select **Create project**, or choose **From GitHub**. A new project needs just a name. Nightshift creates a folder under `~/Projects`, a Git repository and its initial commit. Import requires GitHub CLI.
+2. If no agent is ready, choose one and complete installation or sign-in in the terminal. Return to Nightshift and use **Check again** if needed. Your project stays selected.
+3. Ask a question in chat, such as “How do I run this project?” Enter sends it and Shift+Enter adds a line. The examples insert text for you to edit.
+4. For a separate session, choose **New agent**, check the project and describe your task. Your first launch with a project defaults to a separate Git copy. Working directly in the folder edits your files immediately. Nightshift remembers your choice after launch.
+5. Click **Start** or press ⌘Enter on Mac or Ctrl+Enter on Windows and Linux. **Model and more actions** contains the advanced options. Esc keeps this project’s launch draft until the window closes.
+6. Open **Changes** or click **Review changes** below the terminal output when the agent finishes. Check the edits and confirm the merge from the separate copy when ready. Jump to the next waiting agent with ⌘J on Mac or Ctrl+J on Windows and Linux. In the terminal on Windows and Linux use Ctrl+Shift+J.
 
-Most tools in this space are a remote control for several agents running in parallel: you watch the diffs and
-merge. Nightshift is the opposite: you describe the work, the agents do it in a separate git copy, check it
-with tests and an independent reviewer, merge it, and **call you only when something needs you**.
+![Choose a project and agent in Nightshift 2.0](docs/screenshots/2.0-start-en.png)
+
+## What's new in 2.0.1
+
+**Pinned projects.** Select the star next to a project to keep it at the top of the project menu and agent launcher. When you have four or more projects, search by name or path.
+
+![Pinned projects and search](docs/screenshots/2.0-projects-en.png)
+
+**Reusable tasks.** In **New agent**, type a task and choose **My tasks → Save template**. Each project can have up to 20 templates on this device. Select a template to append it to your draft, edit it and start the agent when ready. If you delete a template by accident, choose **Undo**.
+
+The same list shows the last eight distinct tasks you launched in this project during the current window session. Reloading the window clears the recent list and keeps your saved templates.
+
+![Templates in the agent launcher](docs/screenshots/2.0-templates-en.png)
+
+**Updates.** Nightshift checks that an agent update is newer than the installed version. If you dismiss a Nightshift update, its release link stays available in **About**.
 
 ## What it looks like
 
-Frames from a live run of the real app on a local project `bukva` (a small program that draws a letter), except "Swarm"
-and "From GitHub…", which use demo data.
+The welcome screen, New agent, Changes, Swarm and GitHub import use demo data.
+Other examples show the local `bukva` project.
 
 **An agent finished a task in its own copy of the project.** On the left the agent feed with previews and states, on the
 right its terminal: 37 tests pass, your folder untouched.
 
 ![An agent finished a task in its own copy](docs/screenshots/01-agent-in-project.png)
 
-**A new agent in one click.** Environment, model, project and where to work - right in the folder or in its own copy on
-its own branch.
+**New agent.** Choose your project and agent. Check where edits will go and expand model settings if needed.
 
-![The "New agent" popover](docs/screenshots/02-new-agent.png)
+![Start in a separate copy](docs/screenshots/2.0-launch-en.png)
 
-**Changes and merge.** Every changed file with its diff, undo any file with a button, "Merge into main" without
-rewriting history.
+**Review changes.** Select a file to see its edits. With multiple files in **Changes**, press ⌘F on Mac or Ctrl+F on Windows and Linux to search by path. Try `tests cursor`. Use the arrow keys to switch files and Esc to clear the search. Turn on line wrapping or copy the selected file's diff.
 
-![The Changes panel and the merge question](docs/screenshots/03-changes-merge.png)
+The filter only changes the view. **Merge into main** merges all edits from the separate copy after you confirm, including files hidden by the filter. The button uses your project's base branch name.
+
+![Changed files and selected diff](docs/screenshots/2.0-changes-en.png)
 
 **GitHub panel.** The project's branches with three agent merges and open pull requests next to the chat.
 
@@ -52,22 +68,9 @@ becomes a project in `~/Projects`.
 
 ![Catalog: the pdf skill card](docs/screenshots/07-catalog.png)
 
-## Quick start
+## How chat tasks work
 
-1. Install at least one agent CLI (Claude Code, Codex, opencode, Qwen Code, Gemini…). The left column shows the
-   installed ones; the rest sit under "Add" and install from there in the built-in terminal.
-2. A project: the column head → "Create project…" (a name is enough: a folder in `~/Projects`, git and a first commit)
-   or "Open folder…" or "From GitHub…" (sign in once with GitHub CLI, pick one of your repositories or paste
-   `owner/name` or a link to any public one: it is cloned into `~/Projects` and becomes the project).
-3. "New agent": environment, model, thinking level (Claude Code and Codex: "Low" to "Max"; also in the chat's model menu and ⌘K), project and where to work - "In its own copy" (its own `ns/term-*` branch, your
-   files untouched) or right in the folder. Write the task → "Run".
-4. The agent works in the terminal of its CLI. Done or asking - the card says "waits for you", a system notification
-   fires, ⌘J jumps to it. "Chat | Terminal" in the session head shows the same talk as a chat or in the CLI itself.
-5. "Changes" - what the agent changed (diff, undo a file) and "Merge into main".
-6. Skills and MCP servers set up in one CLI show up in the others at start (Settings → General → "Skills and MCP in
-   every agent"; "What was skipped and why" and the undo are there too).
-
-## How the loop works
+You can ask a question in chat or give the agent a coding task. These steps describe an automated chat task. With **New agent**, you work in the terminal and confirm the merge from the separate copy yourself.
 
 1. **Ask.** In the chat of an environment you ask the model a question, or write "Do ..." and it becomes a task in the same feed.
 2. **Plan.** A planner writes the plan, a critic attacks it (roles are separate runs of the same environment, each with its own model).
@@ -165,33 +168,21 @@ He lives in the corner right of the tabs and does what the agents do: types duri
 
 ## Install
 
-Windows 10/11 x64, macOS (Apple silicon and Intel) and Linux x86_64. Downloads: [https://github.com/Nezeronxer/vibe-env/releases/latest](https://github.com/Nezeronxer/vibe-env/releases/latest).
+Open the [latest release](https://github.com/Nezeronxer/vibe-env/releases/latest) and choose one installer for your system under **Assets**. Nightshift needs Git and at least one agent. It shows setup commands on first launch. GitHub import also needs GitHub CLI.
 
-**Windows:** download `Nightshift_<version>_x64-setup.exe` (or the `.msi`) and run it - it installs for your user,
-no admin rights. The build is not signed yet, so SmartScreen may say "Windows protected your PC": "More info" →
-"Run anyway". Needs git ([git-scm.com](https://git-scm.com/download/win)) and at least one agent CLI; for
-"From GitHub…" also GitHub CLI (`winget install --id GitHub.cli`). The terminal inside the app is PowerShell.
+| System | File name ending | Install |
+|---|---|---|
+| Windows 10 and 11, x64 | `_x64-setup.exe` | Run the per-user installer. It downloads WebView2 if needed |
+| macOS, Apple silicon and Intel | `_universal.dmg` | Drag Nightshift to Applications |
+| Debian and Ubuntu | `_amd64.deb` or `_arm64.deb` | Open with the package installer or run `sudo apt install ./filename.deb` |
+| Fedora and other RPM systems | `.x86_64.rpm` or `.aarch64.rpm` | Use your package manager, e.g. `sudo dnf install ./filename.rpm` on Fedora |
+| Other Linux distributions | `_amd64.AppImage` or `_aarch64.AppImage` | Mark the file as executable and open it |
 
-One line (the script downloads the latest release, checks its SHA-256 against `SHA256SUMS` from the same release and installs it). The checksum protects against a damaged download, **not** against a tampered release: both files come from the same place. Trust comes from the repository and its release page:
+On Linux, use `uname -m` to check your architecture. For `x86_64`, choose `amd64` or `x86_64`. For `aarch64`, choose `arm64` or `aarch64`.
 
-```sh
-curl -fsSL https://raw.githubusercontent.com/Nezeronxer/vibe-env/main/scripts/install.sh | sh
-```
+The Windows installer is unsigned. The macOS build is not notarized by Apple. Your system may show a warning. Verify the source of the download and compare its checksum with `SHA256SUMS`.
 
-macOS and Linux. Prefer to read the script first:
-[`scripts/install.sh`](scripts/install.sh). It also sets the install target by distribution: `.deb` for the
-Debian family and `.rpm` for Fedora/openSUSE (it prints the `sudo` command, it does not run sudo), the AppImage
-in `~/.local/bin` plus a `.desktop` entry for everything else.
-
-**By hand:** download from the Releases page (https://github.com/Nezeronxer/vibe-env/releases): `-setup.exe` / `.msi` (Windows), `.dmg` (macOS: from 1.0.1 one `_universal.dmg` for any Mac; in 1.0.0 an M1-M5 Mac takes `_aarch64.dmg`, an Intel one `_x64.dmg`), `.AppImage` (any Linux),
-`.deb`, `.rpm`. Compare the file with `SHA256SUMS` from the same release (this catches corruption, not a replaced release).
-
-**macOS and the missing signature.** The macOS build is not signed or notarized yet (that needs a paid Apple Developer
-account). If macOS refuses to open the app, remove the quarantine flag:
-
-```sh
-xattr -dr com.apple.quarantine /Applications/Nightshift.app
-```
+On macOS and Linux, the [installer script](scripts/install.sh) selects the **latest published** GitHub release and verifies its SHA‑256. Preview the selected file with `sh scripts/install.sh --dry-run`. For DEB and RPM, it saves the package to Downloads and prints the command for installation.
 
 **Linux runtime libraries.** `.deb` and `.rpm` declare them. For the AppImage on a minimal system install
 WebKitGTK 4.1 and an appindicator library:
@@ -208,27 +199,26 @@ You also need git, and the agent CLIs you want to use (Nightshift runs them, it 
 
 Requirements: stable Rust (cargo 1.96 or newer), git, the Tauri CLI (`cargo install tauri-cli --version "^2"`).
 On Debian/Ubuntu also: `build-essential pkg-config libssl-dev libxdo-dev librsvg2-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev`.
+To include notification audio in the AppImage, install `patchelf gstreamer1.0-plugins-base gstreamer1.0-plugins-good` on the build machine.
 
 ```sh
-cargo test --workspace           # tests
-cargo build -p nightshift-app    # build the window app
-cd app && cargo tauri dev        # run in development
-cd app && cargo tauri build      # installers in target/release/bundle/
+cargo test --workspace --locked    # macOS and Linux
+cargo test -p nightshift-core --lib --test platform_smoke --locked  # Windows
+cargo build -p nightshift-app --locked
+cd app
+cargo tauri dev                   # run in development
+cargo tauri build                 # installers in target/release/bundle/
 ```
 
 `ui/` is plain HTML, CSS and JavaScript with no bundler. Quick UI checks without a window: `node scripts/ui-selftest.js`.
-CI: `.github/workflows/ci.yml` (core tests on macOS and Ubuntu; native core/workflow tests, JavaScript self-test and the app build on Windows), `.github/workflows/release.yml` (installers on a `v*` tag, draft release).
+See `.github/workflows/ci.yml` for tests across all three platforms. On a `v*` tag, `.github/workflows/release.yml` checks the version, builds installers and creates a draft release.
 To sign macOS builds later, set the repository secrets named in `release.yml`.
-
-The [Windows QA report](docs/qa/windows-2026-11-02/REPORT.ru.md) records a Windows 10 VM run of the real app,
-including terminal input, changes, merge and restart. Agent scenarios use a local deterministic CLI fixture;
-cloud logins and Windows 11 were not tested in that run.
 
 ## Not done yet, and out of scope
 
 Not finished:
 
-- Linux packages (`.deb`, `.rpm`, AppImage) are built only in CI; they were not run on Linux hardware by the author. The macOS `.dmg` was built locally.
+- Linux window tests use a virtual display. Tray and global shortcut behavior depends on your desktop environment.
 - Chat reply queue and "waiting for limit" live in memory: after a restart use Retry. There is no model-fallback chain for a rejected model in chat.
 - In a swarm a usage limit pauses the whole task, not one lane. Best-of-N for risky tasks is not built.
 - Protection against sending the same chat message twice lives in memory: after a restart repeating it creates a second chat.
@@ -236,32 +226,13 @@ Not finished:
 - Codex, Gemini CLI and Cursor have never been run against this app (see the table above).
 - The thinking level is set for Claude Code and Codex; opencode's depends on the model and cannot be set in its terminal.
 
-Out of scope on purpose: mobile and web clients; containers (the CLI sandbox, worktree and throw-away copies
-cover the main need); a built-in editor or terminal (the diff is read-only, "continue in terminal" opens one);
-starting tasks from the command line; translating kits between environments; our own limit estimates for
-environments that report none; Flatpak (the AppImage covers other distributions); macOS signing (needs your Apple account).
+Nightshift 2.0 runs on Windows, macOS and Linux. Each agent tab has a built-in terminal. Use the Changes panel to review diffs and open the project in your editor to make manual edits.
 
-## Publishing checklist
-
-Do not publish the repository until every box is ticked; if one cannot be, publication waits and the reason is written down.
-
-- [x] Security audit closed (`docs/security.md`, "Audit report" is filled in; every finding fixed or explained)
-- [x] `gitleaks` over the whole history is clean (29.10.2026: 13 hits, all test fixtures and UI words; trufflehog: no live secret)
-- [x] `README.md`, `README.ru.md` and `LICENSE` are in place
-- [ ] CI builds (`ci.yml` green; a test tag produced the draft release)
-- [x] Placeholders filled: `<OWNER>`, `<REPO>`, `<REPO_URL>`, `<SECURITY_CONTACT>`, `<MAINTAINER ...>` in the PKGBUILD
-- [ ] Icon terms re-checked ([`docs/icons-sources.md`](docs/icons-sources.md))
-
-## Renaming
-
-The name is an assumption. Change `productName` and the window title in `app/tauri.conf.json`, the name inside the
-dictionaries `ui/i18n.js` and `ui/i18n-v2.js`, and `APP_NAME` in `scripts/install.sh`. The name is also used
-in the docs and a few identifiers (`nightshift-core`, `nightshift-app`).
+This version does not include mobile or web clients, containers, starting tasks from the command line, translating kits between environments, estimating undisclosed limits or Flatpak packages.
 
 ## Trademarks and licenses
 
 Trademarks belong to their owners and are used only to identify compatible products.
-Товарные знаки принадлежат владельцам и используются только для обозначения совместимых продуктов.
 Sources and terms of every logo: [`docs/icons-sources.md`](docs/icons-sources.md).
 
 Released under the [MIT License](LICENSE). Contributing: [CONTRIBUTING.md](CONTRIBUTING.md).

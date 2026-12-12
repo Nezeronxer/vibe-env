@@ -42,8 +42,8 @@
     window.NSI18n.setLang(settings.language || 'auto');
     await Promise.all(s.envs.filter((e) => e.state !== 'missing').map((e) => loadChats(e.id)));
   }
-  async function reloadEnvs() {
-    s.envs = (await call('list_envs')).map(L.normalizeEnv);
+  async function reloadEnvs(refresh = false) {
+    s.envs = (await call(refresh ? 'recheck_envs' : 'list_envs')).map(L.normalizeEnv);
     await Promise.all(s.envs.filter((e) => e.state !== 'missing' && !s.chats.has(e.id)).map((e) => loadChats(e.id)));
     emit('envs');
   }

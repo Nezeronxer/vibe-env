@@ -38,9 +38,10 @@
       const body = h('div', { class: 'ghc-b' });
       const err = h('small', { class: 'pj-err', role: 'alert', hidden: true });
       const go = h('button', { type: 'button', class: 'btn primary', text: t('ghc.clone'), disabled: true });
-      const acts = h('div', { class: 'dlg-acts' }, h('button', { type: 'button', class: 'btn', text: t('dlg.cancel'), onclick: () => done(null) }), go);
+      const cancel = h('button', { type: 'button', class: 'btn', text: t('dlg.cancel'), onclick: () => done(null) });
+      const acts = h('div', { class: 'dlg-acts' }, cancel, go);
       dlg.replaceChildren(h('div', { class: 'ghc' }, h('h2', { text: t('ghc.title') }), head, body, err, acts));
-      dlg.oncancel = () => resolve(null);
+      dlg.oncancel = (e) => { if (busy) e.preventDefault(); else resolve(null); };
       dlg.showModal();
 
       function sync() { go.disabled = busy || !pick || !parent; go.textContent = t(busy ? 'ghc.cloning' : 'ghc.clone'); }
@@ -48,6 +49,7 @@
         clear(body); head.textContent = t('ghc.checking'); go.hidden = true;
         let who;
         try { who = await call('gh_account'); } catch (e) { return signedOut(NS.api.errText(e)); }
+        if (!head.isConnected || !dlg.open) return;
         head.textContent = t('ghc.signed_in', { login: who });
         go.hidden = false;
         list();
@@ -93,19 +95,19 @@
         }
         q.addEventListener('input', () => { const typed = fullName(q.value); if (typed) pick = (repos.find((r) => r.nameWithOwner.toLowerCase() === typed.toLowerCase()) || {}).nameWithOwner || typed; draw(); sync(); });
         rows.append(h('p', { class: 'hint', text: t('ghc.loading') }));
-        call('gh_repos').then((r) => { repos = Array.isArray(r) ? r : []; }).catch((e) => { err.textContent = NS.api.errText(e); err.hidden = false; }).then(() => { if (dlg.open) { draw(); sync(); } });
+        call('gh_repos').then((r) => { repos = Array.isArray(r) ? r : []; }).catch((e) => { err.textContent = NS.api.errText(e); err.hidden = false; }).then(() => { if (dlg.open && q.isConnected) { draw(); sync(); } });
         setTimeout(() => q.focus(), 0);
       }
       async function clone() {
         if (busy || !pick) return;
-        busy = true; err.hidden = true; sync();
+        busy = body.inert = cancel.disabled = true; err.hidden = true; sync();
         try {
           const p = await call('clone_project', { parent, repo: pick });
           NS.storage.set('ns.projParent', parent);
           NS.store.s.projects = await call('list_projects');
           NS.projects.choose(p.id);
           done(p);
-        } catch (e) { busy = false; sync(); err.textContent = NS.errHuman(NS.api.errText(e)); err.hidden = false; }
+        } catch (e) { busy = body.inert = cancel.disabled = false; sync(); err.textContent = NS.errHuman(NS.api.errText(e)); err.hidden = false; }
       }
       go.onclick = clone;
       check();

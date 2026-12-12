@@ -116,6 +116,7 @@ body[data-preset="minimal"] .mod-branch, body[data-preset="minimal"] .mod-clock 
 @media (max-width: 599px) { .mod-model, .bm-lim + .bm-lim, .bm .bn { display: none; } .bar { gap: 4px; } }
 dialog { background: var(--card-fx); color: var(--ink); border: 1px solid var(--line2); border-radius: var(--radius-pane); padding: 18px 20px; max-width: 460px; box-shadow: var(--shadow); }
 dialog::backdrop { background: var(--scrim); }
+#dlg { max-width: min(460px, 100vw - 24px); overflow-wrap: anywhere; }
 dialog h2 { font-size: 15px; margin-bottom: 6px; }
 dialog p { color: var(--ink2); margin-bottom: 14px; }
 .dlg-acts { display: flex; gap: 8px; justify-content: flex-end; }

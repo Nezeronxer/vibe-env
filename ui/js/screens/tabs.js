@@ -291,10 +291,21 @@
     const corner = h('div', { class: 'tabs-corner' });
     const nav = h('nav', { class: 'ws-nav rail7-foot', 'aria-label': t('nav.label') });
     const newBtn = h('button', { type: 'button', class: 'rail7-new', 'aria-haspopup': 'dialog', title: t('agents.new_d'),
-      onclick: (e) => { e.stopPropagation(); if (NS.agents) NS.agents.launcher(e.currentTarget); else openPlus(e.currentTarget); } }, ic('i-plus'), h('span', { text: t('agents.new') }));
+      onclick: (e) => {
+        e.stopPropagation();
+        const anchor = compact.matches ? agentsButton : e.currentTarget;
+        showAgents(false);
+        if (NS.agents) NS.agents.launcher(anchor); else openPlus(anchor);
+      } }, ic('i-plus'), h('span', { text: t('agents.new') }));
     // v8: the mark and the name, the project under them (recent, open a folder, create); the agents column on the far left
-    const head = h('div', { class: 'rail7-h' }, h('span', { class: 'rail7-brand' }, ic('i-ns', 'rail7-logo'), h('span', { text: 'Nightshift' })), corner);
-    const proj = NS.projects.picker(() => NS.projects.current(), () => { if (NS.shell.barUpdate) NS.shell.barUpdate('project'); }, { plain: true });
+    const head = h('div', { class: 'rail7-h' }, h('span', { class: 'rail7-brand' }, NS.appIcon(), h('span', { text: 'Nightshift' })), corner);
+    const proj = NS.projects.picker(() => NS.projects.current(), (p) => {
+      // Only a new chat in focus follows the explicit project choice in the sidebar.
+      showAgents(false);
+      forward('picked-project', p);
+      drawStrip();
+      if (NS.shell.barUpdate) NS.shell.barUpdate('project');
+    }, { plain: true });
     const rail = h('aside', { class: 'rail7' }, head, h('div', { class: 'rail7-proj' }, proj.el), newBtn, strip, nav);
     const envCol = h('nav', { class: 'er8-col' });
     const envInst = NS.envrail ? NS.envrail.mount(envCol) : null;
@@ -304,7 +315,33 @@
     const ghEl = h('aside', { class: 'gh8-col', 'aria-label': 'GitHub' });
     let ghInst = null;
     const ghShow = (on) => { if (!NS.gh8) return; NS.gh8.setOpen(on); ghEl.hidden = !on; if (on && !ghInst) ghInst = NS.gh8.mount(ghEl); drawTabs8(); };
-    const wsEl = h('section', { class: 'ws ws7' }, envCol, rail, h('div', { class: 'ws7-main' }, tabs8, h('div', { class: 'ws7-body' }, area, ghEl)));
+    // Keep the same session cards and terminals mounted when the user narrows the window.
+    const compact = window.matchMedia('(max-width: 760px)');
+    const agentsButton = h('button', { type: 'button', class: 't8-agents', 'aria-controls': 'agents-drawer', 'aria-expanded': 'false',
+      onclick: () => showAgents(!wsEl.classList.contains('agents-open')) }, ic('i-all'), t('agents.rail'));
+    const drawer = h('div', { class: 'agents-drawer', id: 'agents-drawer' }, envCol, rail);
+    const scrim = h('div', { class: 'agents-scrim', 'aria-hidden': 'true', onclick: () => showAgents(false) });
+    const body = h('div', { class: 'ws7-body' }, area, ghEl);
+    const wsEl = h('section', { class: 'ws ws7' }, drawer, scrim, h('div', { class: 'ws7-main' }, tabs8, body));
+    function showAgents(on) {
+      on = on && compact.matches;
+      if (on === wsEl.classList.contains('agents-open')) return;
+      wsEl.classList.toggle('agents-open', on);
+      agentsButton.setAttribute('aria-expanded', String(on));
+      body.inert = on;
+      if (on) newBtn.focus();
+      else if (compact.matches) agentsButton.focus();
+    }
+    const resetDrawer = () => showAgents(false);
+    compact.addEventListener('change', resetDrawer);
+    wsEl.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && wsEl.classList.contains('agents-open')) {
+        event.preventDefault(); event.stopPropagation(); showAgents(false);
+      }
+    });
+    strip.addEventListener('click', (e) => { if (e.target.closest('.tab') && !e.target.closest('.tab-x')) showAgents(false); }, true);
+    strip.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && !e.target.closest('.tab-x')) showAgents(false); }, true);
+    tabs8.addEventListener('click', (e) => { if (!agentsButton.contains(e.target)) showAgents(false); }, true);
     root.append(wsEl);
     const mounted = new Map();       // pane id -> {el, body, inst, sig, used, slots}
     let menu = null, dragId = null;
@@ -580,7 +617,7 @@
       const add = h('button', { type: 'button', class: 't8-new', title: (name ? t('tabs8.new_d', { env: name }) : t('tabs8.new')) + ' · ' + (platform() === 'mac' ? '⌘T' : 'Ctrl+T'), 'aria-label': t('tabs8.new'), onclick: () => newTab() }, ic('i-plus'));
       const gh = NS.gh8 ? h('button', { type: 'button', class: 't8-gh' + (NS.gh8.open ? ' on' : ''), title: t('gh8.toggle'), 'aria-label': t('gh8.toggle'), 'aria-pressed': String(!!NS.gh8.open), onclick: () => ghShow(!NS.gh8.open) }, ic('i-branch'), h('span', { text: 'GitHub' })) : null;
       const list8 = h('div', { class: 't8-list', onwheel: (e) => { if (!e.deltaX && e.deltaY && list8.scrollWidth > list8.clientWidth) { e.preventDefault(); list8.scrollLeft += e.deltaY; } } }, visTabs().map(tab));
-      NS.append(clear(tabs8), [list8, add, h('span', { class: 'grow' }), gh]);
+      NS.append(clear(tabs8), [agentsButton, list8, add, h('span', { class: 'grow' }), gh]);
       const a = tabs8.querySelector('.t8.on');
       if (a && a.scrollIntoView) a.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
@@ -608,7 +645,7 @@
     const forward = (evt, payload) => {
       const f = focused();
       for (const [id, m] of mounted) {
-        if (evt === 'focus-input' && (!f || id !== f.id)) continue;
+        if ((evt === 'focus-input' || evt === 'picked-project') && (!f || id !== f.id)) continue;
         if (m.inst && m.inst.update) m.inst.update(evt, payload);
         for (const s of m.slotInst) if (s && s.update) s.update(evt, payload);
       }
@@ -627,6 +664,7 @@
         forward(evt, payload);
       },
       destroy() {
+        compact.removeEventListener('change', resetDrawer);
         ws = null; closeMenu(); offExt(); proj.destroy(); if (envInst) envInst.destroy(); if (ghInst && ghInst.destroy) ghInst.destroy();
         if (cornerInst && cornerInst.destroy) cornerInst.destroy();
         for (const id of [...mounted.keys()]) destroyPane(id);

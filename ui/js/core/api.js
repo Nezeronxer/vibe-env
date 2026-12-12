@@ -39,7 +39,7 @@
     // v6 (task 29): the menu "/" and what the env can do, images of a message, the chat's session in a terminal tab
     'chat_shell', 'chat_attach', 'chat_attach_path', 'chat_detach', 'chat_terminal',
   ]);
-  const EVENTS = new Set(['agent-notify-click', 'term-taken', 'task-changed', 'task-log', 'task-removed', 'project-changed', 'chat-msg', 'limits-changed', 'catalog-changed', 'frozen',
+  const EVENTS = new Set(['envs-refreshed', 'agent-notify-click', 'term-taken', 'task-changed', 'task-log', 'task-removed', 'project-changed', 'chat-msg', 'limits-changed', 'catalog-changed', 'frozen',
     'focus-input', 'open-task', 'tauri://drag-enter', 'tauri://drag-leave', 'tauri://drag-drop',
     // app -> window notices named in task 13 without a fixed name: settings file replaced (G16.4), system notifications blocked (R15i.7),
     // tray host missing (R10.2), kit install rolled back at start (G25.9). Names chosen by task 15, see its report.

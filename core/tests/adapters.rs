@@ -554,17 +554,25 @@ fn only_claude_is_guarded() {
     assert_eq!(guarded, ["claude"]);
 }
 
+// A concurrent fork can inherit a test's open writer until exec and make Linux
+// reject the new executable with ETXTBSY. Only a separate writer opens the file.
+fn cli_script(path: &std::path::Path, body: &str) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let status = std::process::Command::new("/bin/sh")
+        .args(["-c", r#"printf '%s\n' '#!/bin/sh' "$1" > "$2""#, "write-fixture", body])
+        .arg(path)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path.to_string_lossy().into_owned()
+}
+
 #[cfg(unix)]
 #[test]
 fn network_allow_rule_is_emitted_only_for_claude_code_2_1_186_or_newer() {
-    use std::os::unix::fs::PermissionsExt;
     let d = tempfile::tempdir().unwrap();
-    let fake = |name: &str, version: &str| {
-        let p = d.path().join(name);
-        std::fs::write(&p, format!("#!/bin/sh\necho '{version} (Claude Code)'\n")).unwrap();
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
-        p.to_string_lossy().into_owned()
-    };
+    let fake = |name: &str, version: &str| cli_script(&d.path().join(name), &format!("echo '{version} (Claude Code)'"));
     let allow = |bin: &str| {
         let v = args(&Claude::with_bin(bin), &run(Role::Worker));
         let s: serde_json::Value = serde_json::from_str(&arg_after(&v, "--settings")).unwrap();
@@ -662,14 +670,8 @@ fn custom_placeholder_inside_a_longer_quoted_string_is_one_literal_word() {
 
 #[test]
 fn claude_network_note_explains_why_the_network_is_closed() {
-    use std::os::unix::fs::PermissionsExt;
     let d = tempfile::tempdir().unwrap();
-    let mk = |name: &str, body: &str| {
-        let p = d.path().join(name);
-        std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
-        p.to_string_lossy().into_owned()
-    };
+    let mk = |name: &str, body: &str| cli_script(&d.path().join(name), body);
     let old = Claude::with_bin(&mk("old", "echo '2.1.100 (Claude Code)'")).network_note().unwrap();
     assert!(old.contains("2.1.100") && old.contains("2.1.186"), "{old}");
     let broken = Claude::with_bin(&mk("broken", "echo nonsense")).network_note().unwrap();
@@ -948,15 +950,12 @@ fn ordinary_failures_and_limits_are_not_mistaken_for_login_or_model_errors() {
 }
 
 fn script_printing(dir: &std::path::Path, expect_args: &str, fixture_name: &str) -> String {
-    use std::os::unix::fs::PermissionsExt;
     let p = dir.join(format!("fake-{}", expect_args.replace(' ', "-")));
     let body = format!(
-        "#!/bin/sh\n[ \"$*\" = \"{expect_args}\" ] || {{ echo \"unexpected args: $*\" >&2; exit 2; }}\ncat '{}/tests/fixtures/agents/{fixture_name}'\n",
+        "[ \"$*\" = \"{expect_args}\" ] || {{ echo \"unexpected args: $*\" >&2; exit 2; }}\ncat '{}/tests/fixtures/agents/{fixture_name}'",
         env!("CARGO_MANIFEST_DIR")
     );
-    std::fs::write(&p, body).unwrap();
-    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
-    p.to_string_lossy().into_owned()
+    cli_script(&p, &body)
 }
 
 fn ids(f: &[ModelFamily]) -> Vec<&str> {

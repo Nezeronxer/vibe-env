@@ -2,6 +2,8 @@
 
 Товарные знаки принадлежат владельцам, используются только для обозначения совместимых продуктов.
 
+Значок Nightshift создан для этого проекта и распространяется вместе с ним под лицензией MIT. Исходный SVG хранится в `ui/icons/nightshift.svg`.
+
 | Файл | Источник | Лицензия / условия |
 |---|---|---|
 | claude-code.svg | https://thesvg.org/icon/claude-code → https://cdn.jsdelivr.net/gh/glincker/thesvg@8d07be9f43d70ea6d66b7a10ab02f27d1f9bacd6/public/icons/claude-code/color.svg | theSVG: MIT для файла, знак - товарный знак Anthropic; условия https://thesvg.org/legal |
