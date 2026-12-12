@@ -26,8 +26,8 @@
     o.envs = {}; for (const [id, b] of Object.entries(st.envs || {})) o.envs[id] = Object.assign({}, ENV_DEFAULTS, b); return o; };
   let settings = withDefaults({ language: q.get('lang') || 'auto', look: { theme: q.get('theme') || 'system', font_px: q.get('font') ? Number(q.get('font')) : 13, role_labels: q.get('labels') !== 'off' } });
   const envs = [
-    { id: 'claude', name: 'Claude Code', installed: true, version: '2.1.4', kit_dir: '~/.claude', path: '/usr/local/bin/claude', efforts: ['low', 'medium', 'high', 'xhigh', 'max'], sandbox: { sandboxed: true, push_blocked: true, network_open: false, writes_outside_copy: false, note: 'песочница среды включена, git push запрещён' } },
-    { id: 'codex', name: 'Codex', installed: true, version: '0.48', kit_dir: '~/.codex', path: '/usr/local/bin/codex', efforts: ['minimal', 'low', 'medium', 'high', 'xhigh'], sandbox: { sandboxed: true, push_blocked: false, network_open: false, writes_outside_copy: false, note: '' } },
+    { id: 'claude', name: 'Claude Code', install_hint: 'npm i -g @anthropic-ai/claude-code', installed: true, version: '2.1.4', kit_dir: '~/.claude', path: '/usr/local/bin/claude', efforts: ['low', 'medium', 'high', 'xhigh', 'max'], sandbox: { sandboxed: true, push_blocked: true, network_open: false, writes_outside_copy: false, note: 'песочница среды включена, git push запрещён' } },
+    { id: 'codex', name: 'Codex', install_hint: 'npm i -g @openai/codex', installed: true, version: '0.48', kit_dir: '~/.codex', path: '/usr/local/bin/codex', efforts: ['minimal', 'low', 'medium', 'high', 'xhigh'], sandbox: { sandboxed: true, push_blocked: false, network_open: false, writes_outside_copy: false, note: '' } },
     { id: 'gemini', name: 'Gemini', installed: true, version: '0.9', path: '/opt/homebrew/bin/gemini', sandbox: { sandboxed: false, push_blocked: false, network_open: true, writes_outside_copy: true, note: '' } },
     { id: 'opencode', name: 'opencode', installed: true, version: '0.15', path: '/usr/local/bin/opencode', sandbox: { sandboxed: false, push_blocked: false, network_open: true, writes_outside_copy: true, note: '' } },
     { id: 'cursor', name: 'Cursor', installed: false, install_hint: 'curl https://cursor.com/install -fsS | bash' },
@@ -550,7 +550,7 @@
   }
 
   // v6 (task 28): spending by day, the error report, the app's own release.
-  // ?spend=empty (no rows yet); ?update=new (version 0.2.0 is out) | error (the last check failed) | nofeed (no release_feed: the check is off)
+  // ?spend=empty (no rows yet); ?update=new (version 2.1.0 is out) | error (the last check failed) | nofeed (no release_feed: the check is off)
   {
     const sp = q.get('spend'), up = q.get('update');
     const dayAgo = (n) => { const d = new Date(now - n * 86400000); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
@@ -560,8 +560,9 @@
       R(1, 'p1', 'claude', 3.07, 1022000, 81300), R(1, 'p2', 'claude', 0.96, 301200, 22800), R(1, 'p2', 'claude', 0.07, 15800, 1400, { chat: true }),
       R(2, 'p3', 'gemini', null, 210400, 18800), R(4, 'p1', 'claude', 1.52, 498000, 37100),
       R(420, 'p1', 'claude', 38.4, 12400000, 910000, { day: dayAgo(420).slice(0, 8) + '01', month: true })];
-    let rel = { current: '0.1.0', latest: up === 'new' ? '0.2.0' : up === 'error' ? '0.1.0' : null, url: up === 'new' ? 'https://github.com/example/nightshift/releases/tag/v0.2.0' : null,
-      checked_at: up ? iso(now - 3 * 3600000) : null, error: up === 'error' ? 'no_connection' : up ? null : 'no_feed', feed: !!up && up !== 'nofeed', show: up === 'new' };
+    let rel = { current: '2.0.1', latest: up === 'new' ? '2.1.0' : up === 'error' ? '2.0.1' : null, url: up === 'new' ? 'https://github.com/example/nightshift/releases/tag/v2.1.0' : null,
+      checked_at: up ? iso(now - 3 * 3600000) : null, error: up === 'error' ? 'no_connection' : up ? null : 'no_feed', feed: !!up && up !== 'nofeed', available: up === 'new', show: up === 'new' };
+    if (up === 'older') Object.assign(rel, { latest: '1.9.9', url: 'https://github.com/example/nightshift/releases/tag/v1.9.9' });
     if (up === 'nofeed') rel = Object.assign(rel, { checked_at: null, error: 'no_feed' });
     Object.assign(cmds, {
       spend_history: ({ from, to }) => SPEND.filter((r) => (!from || r.day >= from) && (!to || r.day <= to)),

@@ -1,6 +1,7 @@
 // Strings of the v4 terminal (task 23): the pane, its menu and strips, the palette commands, the section "Терминал" of the settings.
 (function (root) {
   const ru = {
+    'term.finished': '{name} завершил работу', 'term.review': 'Проверить изменения',
     'term.dead_t': '{name} закрыт', 'term.dead_d': 'Процесс завершился, код {code}. Вывод выше остался.', 'term.dead_run': 'Запустить снова', 'term.dead_close': 'Закрыть вкладку',
     'term.tab': 'Терминал · {name}', 'term.cli_hint': 'Открыть {env} в терминале', 'term.bar_btn': 'Терминал', 'term.bar_btn_d': 'Открыть {env} в терминале',
     'term.kind': 'Терминал', 'term.shell': '(shell)',
@@ -44,6 +45,7 @@
     'termset.prefix': 'Префикс как в tmux', 'termset.prefix_d': 'например ctrl+b; потом % " стрелки z c d 0-9; пусто - выключен', 'termset.prefix_bad': 'Нужно ctrl+буква или alt+буква',
   };
   const en = {
+    'term.finished': '{name} finished', 'term.review': 'Review changes',
     'term.dead_t': '{name} closed', 'term.dead_d': 'The process ended, code {code}. The output above stays.', 'term.dead_run': 'Start again', 'term.dead_close': 'Close tab',
     'term.tab': 'Terminal · {name}', 'term.cli_hint': 'Open {env} in a terminal', 'term.bar_btn': 'Terminal', 'term.bar_btn_d': 'Open {env} in a terminal',
     'term.kind': 'Terminal', 'term.shell': '(shell)',

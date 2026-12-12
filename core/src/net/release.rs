@@ -38,6 +38,8 @@ pub struct UpdateCheck {
     pub error: Option<String>,
     /// A feed is set (else the check is off).
     pub feed: bool,
+    /// Settings still offers a newer release after its notification has been dismissed.
+    pub available: bool,
     /// The bar is shown: a newer version, not closed by the person.
     pub show: bool,
 }
@@ -89,7 +91,8 @@ impl Releases {
     pub fn view(&self, current: &str, feed: Option<&str>) -> UpdateCheck {
         let s = self.state();
         let feed_set = feed.is_some_and(|f| !f.trim().is_empty());
-        let show = feed_set && s.latest.as_deref().is_some_and(|l| newer(l, current) && s.dismissed.as_deref() != Some(l));
+        let available = feed_set && s.latest.as_deref().is_some_and(|l| newer(l, current));
+        let show = available && s.dismissed != s.latest;
         UpdateCheck {
             current: current.to_string(),
             latest: s.latest.clone(),
@@ -97,6 +100,7 @@ impl Releases {
             checked_at: s.checked_at.map(|d| d.to_rfc3339()),
             error: if feed_set { s.error.clone() } else { Some(NO_FEED.into()) },
             feed: feed_set,
+            available,
             show,
         }
     }

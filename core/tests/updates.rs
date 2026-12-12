@@ -109,11 +109,25 @@ fn check_reads_installed_latest_and_the_command() {
     let bin = fake_npm_qwen(t.path(), "0.22.0");
     let st = qwen_updates(t.path(), &bin).check("qwen").unwrap();
     assert_eq!(st.installed.as_deref(), Some("0.22.0"));
+    assert!(st.available);
     assert_eq!(st.latest.as_deref(), Some("0.26.0")); // from the saved npm answer
     assert_eq!(st.method, Method::Npm);
     assert!(st.cmd[0].ends_with("prefix/bin/npm"), "{:?}", st.cmd);
     assert_eq!(st.cmd[1..], ["install", "-g", "@qwen-code/qwen-code@latest"]);
     assert!(!st.major);
+}
+
+#[test]
+fn the_installer_never_runs_for_an_equal_or_older_registry_version() {
+    for installed in ["0.26.0", "0.100.0", "2.2.6"] {
+        let t = tempfile::tempdir().unwrap();
+        let bin = fake_npm_qwen(t.path(), installed);
+        let u = qwen_updates(t.path(), &bin);
+        assert!(!u.check("qwen").unwrap().available, "installed: {installed}");
+        assert_eq!(u.update("qwen").unwrap_err().key(), "already_current");
+        assert!(!t.path().join("npm.log").exists());
+        assert!(u.history("qwen").is_empty());
+    }
 }
 
 // ---------- criterion 2: waits for running launches, rolls back when --version fails ----------

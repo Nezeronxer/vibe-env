@@ -298,7 +298,7 @@
     // examples as three quiet cards under the field; a click puts the text into the field, it is not sent (story 239)
     const EX = [['onb3.ex1', 'onb3.ex1_t', 'f9.ex1_d'], ['onb3.ex2', 'onb3.ex2_t', 'f9.ex2_d'], ['onb3.ex3', 'onb3.ex3_t', 'f9.ex3_d']];
     const blankEx = h('div', { class: 'examples', role: 'group', 'aria-label': t('onb3.ex_title'), hidden: true }, EX.map(([label, text, d]) => h('button', { type: 'button', class: 'ex',
-      onclick: () => composer.insert(t(text)) }, h('b', { text: t(label) }), h('span', { text: t(d) }))));
+      onclick: () => composer.insert(t(text) + composer.ta.value) }, h('b', { text: t(label) }), h('span', { text: t(d) }))));
 
     // ---------- steps of the agent (F9): one quiet line per action, the details open on a click ----------
     // The line says what happened ("Изменил test_calc.py +1 −0"); the old action block (diff, output, parameters) lives inside and is built on the first open.
@@ -678,7 +678,9 @@
         } else if (evt === 'limits') { if (payload === envId) { limits.refresh(); composer.drawHint(); } }
         else if (evt === 'catalog' || evt === 'settings') { drawHeader(); composer.refresh(); }
         else if (evt === 'project' || evt === 'chats') { drawHeader(); }
-        else if (evt === 'focus-input') composer.focus();
+        else if (evt === 'picked-project' && isNew && pj) {
+          selProject = payload.id; pj.label(); drawHeader(); renderFeed(); composer.focus();
+        } else if (evt === 'focus-input') composer.focus();
       },
       destroy() { alive.v = false; if (pj && pj.destroy) pj.destroy(); for (const r of reveals) r.stop(); offs.forEach((f) => f.then((u) => u && u()).catch(() => {})); live.destroy(); if (convoy) convoy.destroy(); closeChatMenu(); NS.taskCard.closeMenu(); clearInterval(tick); document.removeEventListener('keydown', onKey); limits.destroy(); composer.destroy(); },
     };

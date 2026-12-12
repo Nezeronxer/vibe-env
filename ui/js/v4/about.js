@@ -37,7 +37,7 @@
   // ---------- the screen ----------
   function mount(root0) {
     const alive = { v: true };
-    const st = { v: null, checking: false, collecting: false };
+    const st = { v: null, checking: false, collecting: false, report: '' };
     const upd = h('section', { class: 'a4-panel', id: 'about-updates' });
     const diag = h('section', { class: 'a4-panel', id: 'about-diag' });
     const ver = h('p', { class: 'about-ver' });
@@ -54,13 +54,16 @@
         lines.push(h('p', { class: 'about-off', text: t('about.no_feed') }), h('p', { class: 'hint', text: t('about.no_feed_d') }));
       } else {
         lines.push(h('p', { text: v.checked_at ? t('about.checked', { when: when(v.checked_at) }) : t('about.never') }));
-        if (v.latest) lines.push(h('p', { text: v.latest !== v.current ? t('about.newer', { v: v.latest }) : t('about.latest', { v: v.latest }) + ' ' + t('about.uptodate') }));
+        if (v.latest) {
+          const release = t(v.available ? 'about.newer' : 'about.latest', { v: v.latest });
+          lines.push(h('p', { text: v.available || v.error ? release : release + ' ' + t('about.uptodate') }));
+        }
         if (v.error) lines.push(h('p', { class: 'a4-warn', text: t('about.err', { why: why(v.error) }) }));
         lines.push(h('p', { class: 'hint', text: t('about.auto') }));
       }
       const btns = h('div', { class: 'about-acts' },
         h('button', { type: 'button', class: 'btn', id: 'about-check', disabled: !v.feed || st.checking, text: st.checking ? t('about.checking') : t('about.check'), onclick: check }),
-        v.feed && v.url && v.latest && v.latest !== v.current ? h('button', { type: 'button', class: 'btn', text: t('about.open_release'), onclick: () => openRelease(v.url) }) : null);
+        v.feed && v.url && v.available ? h('button', { type: 'button', class: 'btn', text: t('about.open_release'), onclick: () => openRelease(v.url) }) : null);
       upd.append(...lines, btns);
     }
     function drawDiag() {
@@ -75,20 +78,32 @@
             const dir = Array.isArray(p) ? p[0] : p;
             if (dir) collect(dir);
           } }) : null),
-        h('small', { class: 'mute', text: t('about.diag_where') }));
+        st.report ? reportRow(st.report) : h('small', { class: 'mute', text: t('about.diag_where') }));
+    }
+    function reportRow(path) {
+      const file = h('code', { class: 'about-path', dir: 'ltr', text: path });
+      return h('div', { class: 'about-saved' },
+        h('div', { role: 'status' }, h('b', { text: t('about.diag_saved') }), file),
+        h('button', { type: 'button', class: 'btn sm', id: 'about-copy-path', text: t('about.diag_copy'),
+          onclick: () => NS.copyText(file, 'about.diag_copied', 'agents.copy_manual') }));
     }
     async function check() {
+      if (st.checking || !alive.v) return;
       st.checking = true; drawUpd();
       try { st.v = await call('app_update_check'); if (st.v && st.v.show) showBar(st.v); } catch (e) { fail(e); }
       st.checking = false; drawUpd();
     }
     async function collect(dir) {
+      if (st.collecting || !alive.v) return;
       st.collecting = true; drawDiag();
-      try { const path = await call('diag_collect', dir ? { dir } : {}); NS.shell.toast(t('about.diag_done', { path })); } catch (e) { fail(e); }
+      try {
+        st.report = await call('diag_collect', dir ? { dir } : {});
+        NS.shell.toast(t('about.diag_done', { path: st.report }));
+      } catch (e) { fail(e); }
       st.collecting = false; if (alive.v) drawDiag();
     }
     root0.append(h('div', { class: 'auto4 ops6 about6' },
-      h('header', { class: 'a4-h' }, h('h1', { text: t('about.title') }), ver, h('p', { class: 'hint', text: t('about.lead') })),
+      h('header', { class: 'a4-h', 'aria-label': t('about.title') }, NS.appIcon(56), h('div', {}, h('h1', { text: 'Nightshift' }), ver)),
       h('div', { class: 'about-grid' }, upd, diag)));
     drawUpd(); drawDiag();
     call('app_update_state').then((v) => { st.v = v; drawUpd(); }).catch(fail);

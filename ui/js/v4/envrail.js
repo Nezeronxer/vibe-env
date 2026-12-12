@@ -118,7 +118,7 @@
   }
   // the terminal of an install is done (its process ended, or its shell is back at the prompt): ask the envs again
   async function installed(envId) {
-    try { await NS.api.call('recheck_envs'); await NS.store.reloadEnvs(); } catch (e) { return false; }    // list_envs alone answers from its cache
+    try { await NS.store.reloadEnvs(true); } catch (e) { return false; }    // list_envs alone answers from its cache
     const e = NS.store.env(envId);
     if (!e || e.state === 'missing') return false;
     NS.shell.toast(t('env8.installed', { env: e.name }));

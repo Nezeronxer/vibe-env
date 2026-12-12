@@ -69,7 +69,19 @@ if (out4.some((l) => l.startsWith('FAIL'))) process.exitCode = 1;
 // (NS_PLAYWRIGHT=<path to playwright-core>, NS_CHROME=<executable>); without it the check is skipped, not passed
 if (process.env.NS_PLAYWRIGHT) (async () => {
   const http = require('http');
-  const srv = http.createServer((q, r) => { const f = path.join(ui, decodeURIComponent(q.url.split('?')[0])); fs.readFile(f, (e, b) => { if (e) { r.statusCode = 404; return r.end(); } r.setHeader('content-type', f.endsWith('.js') ? 'text/javascript' : f.endsWith('.css') ? 'text/css' : f.endsWith('.svg') ? 'image/svg+xml' : 'text/html'); r.end(b); }); }).listen(0);
+  const srv = http.createServer((q, r) => {
+    let file;
+    try { file = path.resolve(ui, '.' + decodeURIComponent(q.url.split('?')[0])); }
+    catch { return r.writeHead(400).end(); }
+    if (!file.startsWith(ui + path.sep)) return r.writeHead(403).end();
+    fs.readFile(file, (err, body) => {
+      if (err) return r.writeHead(404).end();
+      const types = { '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.html': 'text/html' };
+      r.setHeader('content-type', types[path.extname(file)] || 'application/octet-stream');
+      r.end(body);
+    });
+  });
+  await new Promise(resolve => srv.listen(0, '127.0.0.1', resolve));
   const { chromium } = require(process.env.NS_PLAYWRIGHT);
   const launch = () => chromium.launch(process.env.NS_CHROME ? { executablePath: process.env.NS_CHROME } : {});
   let b = await launch();
@@ -250,6 +262,7 @@ async function f8(b, base, out) {
   await p.mouse.click(700, 400); await p.waitForTimeout(200); const c4 = await cards();
   ok('v12: an agent card opens on its icon, closes on the same icon, opens again, closes outside', [c1, c2, c3, c4].join() === '1,0,1,0', [c1, c2, c3, c4]);
   await p.click('.rail7-new'); await p.waitForTimeout(300);
+  await p.click('.l7-advanced summary');
   await p.click('.l7-more-b:has-text("Фабрика")'); await p.waitForTimeout(500);
   const fact = await here();
   await p.evaluate(() => NS.shell.back()); await p.waitForTimeout(400);
@@ -268,10 +281,12 @@ async function f8(b, base, out) {
   await p.click('.rail7-new'); await p.waitForTimeout(300);
   const l7 = await p.evaluate(() => ({ envs: [...document.querySelectorAll('.launch7 .l7-env')].map((x) => x.textContent.trim()), more: [...document.querySelectorAll('.launch7 .l7-more-b')].map((x) => x.textContent.trim()), go: !!document.querySelector('.launch7 .l7-go') }));
   ok('v7 F8 3: "Новый агент" shows the installed envs, "Запустить" and the chat, a plain terminal, the swarm and the factory', l7.envs.length >= 2 && /Claude Code/.test(l7.envs[0]) && l7.go && l7.more.length === 4 && /Чат/.test(l7.more[0]) && /Пустой терминал/.test(l7.more[1]), l7);
+  await p.click('.l7-advanced summary');
   await p.click('.l7-more-b:has-text("Пустой терминал")'); await p.waitForTimeout(900);
   const term = await p.evaluate(() => ({ kind: NS.tabs.active.kind, glyph: (document.querySelector('.tab.on .tab-ic .t-glyph') || {}).textContent, label: document.querySelector('.tab.on .tab-l').textContent, menu: !!document.querySelector('.launch7') }));
   ok('F8 3: "Пустой терминал" opens a terminal tab with the >_ icon, named "Терминал · …"; the launcher closes', term.kind === 'term' && term.glyph === '>_' && /^Терминал · /.test(term.label) && !term.menu, term);
   await p.click('.rail7-new'); await p.waitForTimeout(300);
+  await p.click('.l7-advanced summary');
   await p.click('.l7-more-b:has-text("Чат")'); await p.waitForTimeout(900);
   const chat = await p.evaluate(() => ({ kind: NS.tabs.active.kind, glyph: !!document.querySelector('.tab.on .tab-ic .t-glyph'), img: !!document.querySelector('.tab.on .tab-ic svg, .tab.on .tab-ic img') }));
   ok('F8 3: "Чат с агентом" opens a chat tab with the icon of the environment, not >_', chat.kind === 'agent' && !chat.glyph && chat.img, chat);
@@ -946,17 +961,19 @@ async function ops6(b, base, out) {
   ok('G69: without release_feed the check is off and «О программе» says «адрес обновлений не задан»; no bar', /адрес обновлений не задан/.test(off.text || '') && off.check === true && !off.bar, off);
   await p.click('#about-diag-go'); await p.waitForTimeout(400);
   const toast = await p.evaluate(() => document.body.textContent.includes('Отчёт готов: /Users/dev/Downloads/nightshift-report-'));
-  ok('G71: «Собрать отчёт об ошибке» makes the zip in Downloads and says where', toast, null);
+  ok('G71: «Собрать отчёт» makes the zip in Downloads and says where', toast, null);
+  ok('G71: the last report path and its copy action stay in About', await p.isVisible('#about-copy-path') && (await p.innerText('.about-path')).endsWith('.zip'), null);
   await p.close();
   p = await open('&update=error&screen=about');
   const err = await p.evaluate(() => (document.querySelector('#about-updates') || {}).textContent || '');
+  ok('G69: an offline check does not claim that a cached version is current', !err.includes('Обновлять не нужно'), err);
   ok('G69.1: a failed check is quiet (no bar) and «О программе» shows its time and error', /Последняя проверка: /.test(err) && /Не вышло проверить: нет сети/.test(err) && !(await p.evaluate(() => document.querySelector('.appupd6'))), err);
   await p.close();
   p = await open('&update=new');
   const bar = await p.evaluate(() => (document.querySelector('.appupd6') || {}).textContent || '');
   await p.click('.appupd6 .linkb'); await p.waitForTimeout(300);
   const gone = await p.evaluate(async () => ({ bar: !!document.querySelector('.appupd6'), show: (await NS.api.call('app_update_state')).show }));
-  ok('G69: «Вышла версия X» with a link to the release; closed, it is gone and not shown again for that version', /Вышла версия 0\.2\.0/.test(bar) && /Открыть релиз/.test(bar) && !gone.bar && gone.show === false, { bar, gone });
+  ok('G69: «Вышла версия X» with a link to the release; closed, it is gone and not shown again for that version', /Вышла версия 2\.1\.0/.test(bar) && /Открыть релиз/.test(bar) && !gone.bar && gone.show === false, { bar, gone });
   const words = await p.evaluate(() => { const d = NSI18n.dicts; const keys = Object.keys(d.ru).filter((k) => /^(spend|about|appupd|diag)\.|^swarm\.(paused|part_paused)/.test(k)); return { n: keys.length, missing: keys.filter((k) => !(k in d.en)) }; });
   ok('G64/G69/G70/G71: every new word exists in ru and en', words.n > 40 && !words.missing.length, words);
   await p.close();

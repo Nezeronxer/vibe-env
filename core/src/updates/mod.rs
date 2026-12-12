@@ -34,6 +34,8 @@ pub enum UpdateError {
     /// No update command known for this install (Gemini outside npm/brew, an own command).
     #[error("no_update_command: {0}")]
     NoCommand(String),
+    #[error("already_current: {0}")]
+    AlreadyCurrent(String),
     /// 1.x -> 2.x: only reported, never installed by itself.
     #[error("major_jump: {from} -> {to}")]
     MajorJump { from: String, to: String },
@@ -48,6 +50,7 @@ impl UpdateError {
             UpdateError::EnvNotFound(_) => "env_not_found",
             UpdateError::NotInstalled(_) => "not_installed",
             UpdateError::NoCommand(_) => "no_update_command",
+            UpdateError::AlreadyCurrent(_) => "already_current",
             UpdateError::MajorJump { .. } => "major_jump",
             UpdateError::Busy(_) => "env_busy",
         }
@@ -80,6 +83,9 @@ pub struct CliStatus {
     pub installed: Option<String>,
     /// npm `latest`; None = no public source (Cursor) or no network.
     pub latest: Option<String>,
+    /// A known newer release, independent of how this installation is managed.
+    #[serde(default)]
+    pub available: bool,
     pub method: Method,
     /// The update command (for the person to run by hand when it failed); empty = none known.
     pub cmd: Vec<String>,
@@ -335,15 +341,20 @@ impl Updates {
             crate::term::set_cli_version(env, v);
         }
         let latest = self.latest(env);
+        let available = matches!((&installed, &latest), (Some(i), Some(l)) if crate::net::release::newer(l, i));
         let major = matches!((&installed, &latest), (Some(i), Some(l)) if first_num(l) > first_num(i));
         let cmd = update_cmd(env, method, if method == Method::Native { &cli } else { &real }).unwrap_or_default();
-        Ok(CliStatus { installed, latest, method, cmd, major, path: cli.to_string_lossy().into_owned() })
+        Ok(CliStatus { installed, latest, available, method, cmd, major, path: cli.to_string_lossy().into_owned() })
     }
 
     /// Waits for the env's launches, runs the update, checks `--version` and `--help`, and rolls back to the
     /// previous version when they fail. Ok = the update ran (see `UpdateLog.ok`); Err = it was not started.
     pub fn update(&self, env: &str) -> Result<UpdateLog> {
         let st = self.check(env)?;
+        // A notification can outlive an update performed outside the app. Preserve interrupted recovery.
+        if !st.available && st.installed.is_some() && st.latest.is_some() && !lk(&self.state).pending.contains_key(env) {
+            return Err(UpdateError::AlreadyCurrent(env.into()));
+        }
         if st.major {
             return Err(UpdateError::MajorJump { from: st.installed.unwrap_or_default(), to: st.latest.unwrap_or_default() });
         }

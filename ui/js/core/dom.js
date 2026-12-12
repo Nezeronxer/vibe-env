@@ -75,5 +75,19 @@
     return s.split(/(`[^`]+`)/).map((part) => (/^`[^`]+`$/.test(part) ? h('code', { text: part.slice(1, -1) }) : part));
   }
 
-  Object.assign(NS, { h, append, clear, setVars, ic, roleIcon, envIcon, vendorIcon, richText });
+  const appIcon = (size = 24) => h('img', { class: 'ns-icon', src: 'icons/nightshift.svg', width: size, height: size, alt: '', draggable: false });
+  // WebKit can deny clipboard access. Keep the requested text selected for a manual copy.
+  async function copyText(source, successKey, manualKey, text = source.textContent) {
+    try { await navigator.clipboard.writeText(text); }
+    catch {
+      if (!source.isConnected) return;
+      const range = document.createRange(), selection = window.getSelection();
+      range.selectNodeContents(source);
+      selection.removeAllRanges(); selection.addRange(range);
+      NS.shell.toast(NS.t(manualKey, { key: /Mac/i.test(navigator.platform) ? '⌘C' : 'Ctrl+C' }));
+      return;
+    }
+    NS.shell.toast(NS.t(successKey));
+  }
+  Object.assign(NS, { h, append, clear, setVars, ic, roleIcon, envIcon, vendorIcon, richText, appIcon, copyText });
 })();

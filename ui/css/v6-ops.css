@@ -21,12 +21,20 @@
 .sp-empty b { font-size: 14px; font-weight: 650; }
 
 /* «О программе» */
+.about6 .a4-h { align-items: center; justify-content: flex-start; gap: 14px; padding: 14px 0 24px; }
 .about-ver { margin-top: 4px; font-variant-numeric: tabular-nums; color: var(--ink2); }
 .about-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
-.about-grid .a4-panel { margin-bottom: 0; display: grid; gap: 6px; }
+.about-grid .a4-panel { margin-bottom: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; overflow-wrap: anywhere; }
 .about-grid .a4-panel p { max-width: 64ch; }
 .about-off { color: var(--ink2); }
 .about-acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+.about-saved { margin-top: 6px; padding-top: 12px; border-top: 1px solid var(--line); display: grid; justify-items: start; gap: 8px; font-size: 13px; }
+.about-path { display: block; margin-top: 4px; color: var(--ink2); font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+@media (max-width: 430px) {
+  .about6 { padding-inline: 12px; }
+  .about6 .a4-h h1 { font-size: 19px; }
+  .about-acts .btn { max-width: 100%; height: auto; min-height: 34px; white-space: normal; }
+}
 @media (max-width: 860px) { .about-grid { grid-template-columns: minmax(0, 1fr); } }
 
 /* the bar «Вышла версия X»: quiet, bottom left above the status bar (the popups of CLI updates are bottom right) */

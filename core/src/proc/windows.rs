@@ -79,3 +79,48 @@ pub fn windows_terminal(argv: &[String], banner: Option<&str>, stay_open: bool) 
     args.extend(["-EncodedCommand".into(), encoded]);
     Ok(WindowsTerminal { argv: args, env: vec![(PAYLOAD.into(), data)] })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn payload(launch: &WindowsTerminal) -> serde_json::Value {
+        assert_eq!(launch.env.len(), 1);
+        assert_eq!(launch.env[0].0, PAYLOAD);
+        serde_json::from_str(&launch.env[0].1).unwrap()
+    }
+
+    #[test]
+    fn launch_keeps_the_banner_and_unicode_in_the_data_not_the_command() {
+        let banner = "Привет, Nightshift\nsecond line";
+        let first = windows_terminal(&[], Some(banner), false).unwrap();
+        let second = windows_terminal(&[], Some("another message"), false).unwrap();
+        assert_eq!(first.argv, second.argv);
+        assert_eq!(payload(&first)["banner"], banner);
+        assert_eq!(payload(&first)["stay_open"], false);
+        let interactive = windows_terminal(&[], None, true).unwrap();
+        assert!(interactive.argv.iter().any(|arg| arg == "-NoExit"));
+        assert_eq!(payload(&interactive)["stay_open"], true);
+    }
+
+    #[test]
+    fn batch_paths_with_spaces_and_empty_arguments_are_preserved() {
+        let argv = vec![r"C:\Work folders\Агент.CMD".to_string(), "hello world".into(), "".into()];
+        let launch = batch_terminal(&argv).unwrap().unwrap();
+        let data = payload(&launch);
+        assert_eq!(data["title"], "Агент");
+        assert!(data["program"].as_str().unwrap().ends_with(r"\cmd.exe"));
+        assert_eq!(data["arguments"], r#"/e:ON /v:OFF /d /c ""C:\Work folders\Агент.CMD" "hello world" """"#);
+        assert!(batch_terminal(&[r"C:\Work folders\agent.exe".into()]).unwrap().is_none());
+    }
+
+    #[test]
+    fn invalid_or_oversized_batch_arguments_fail_before_launch() {
+        let path = r"C:\Test\agent.cmd".to_string();
+        for arg in ["one\ntwo", "zero\0byte", "one\rtwo", &"📁".repeat(4100)] {
+            let result = batch_terminal(&[path.clone(), arg.to_owned()]);
+            assert!(matches!(result, Err(e) if e.kind() == io::ErrorKind::InvalidInput));
+        }
+        assert!(batch_terminal(&[path, "x".repeat(6000)]).is_ok());
+    }
+}

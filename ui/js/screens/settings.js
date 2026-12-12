@@ -222,14 +222,14 @@
   // --- Запуск и вход ---
   def('run', { env: true, reset: true, live: ['envs'], build(env, fx) {
     const es = () => envSet(env.id), nodes = [];
-    const recheck = async () => { try { await st.reloadEnvs(); } catch (e) { fail(e); } };
+    const recheck = async () => { try { await st.reloadEnvs(true); } catch (e) { fail(e); } };
     // the path is checked by asking the core whether the env is found there: a wrong path is not kept
     const pathRow = textRow({ icon: 'l-folder', title: t('run.path'), desc: t('run.path_d'), value: es().cli_path || '', placeholder: env.path ? t('run.found', { path: env.path }) : t('run.not_found'),
       check: (raw) => { const v = raw.trim(); return v && !/^(\/|~|[A-Za-z]:[\\/])/.test(v) ? { ok: false, hint: t('hint.path_abs') } : { ok: true, value: v || null }; },
       apply: async (v) => {
         const before = es().cli_path || null;
         await commitEnv(env.id, { cli_path: v });
-        if (v) { await st.reloadEnvs(); const e2 = st.env(env.id); if (!e2 || e2.state === 'missing') { await commitEnv(env.id, { cli_path: before }); await st.reloadEnvs(); throw new Error(t('hint.path_missing')); } }
+        if (v) { await st.reloadEnvs(true); const e2 = st.env(env.id); if (!e2 || e2.state === 'missing') { await commitEnv(env.id, { cli_path: before }); await st.reloadEnvs(true); throw new Error(t('hint.path_missing')); } }
       } });
     const login = env.state === 'ok' ? h('span', { class: 'pill-s ok' }, ic('i-check'), t('run.signed_in'))
       : env.state === 'login' ? h('button', { type: 'button', class: 'btn sm', text: t('run.sign_in'), onclick: async () => { try { await NS.api.call('login_env', { env: env.id }); } catch (e) { fail(e); } } })

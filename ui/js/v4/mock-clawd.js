@@ -33,7 +33,8 @@
   };
   const st = (env) => status[env] || { installed: null, latest: null, method: 'unknown', cmd: [], major: false, path: '' };
   const cmds = {
-    cli_status: ({ env }) => Object.assign({}, st(env), { mode: modes[env] || 'auto', updating: false }),
+    cli_status: ({ env }) => Object.assign({}, st(env), { mode: modes[env] || 'auto', updating: false,
+      available: !!st(env).latest && st(env).latest.localeCompare(st(env).installed, 'en', { numeric: true }) > 0 }),
     updates_history: ({ env }) => hist[env] || [],
     cli_update_mode: ({ env, mode }) => { modes[env] = mode; return null; },
     cli_update: ({ env }) => new Promise((ok) => setTimeout(() => {

@@ -28,7 +28,24 @@ curl_s() { curl --proto '=https' --tlsv1.2 "$@"; }
 OS=$(uname -s)
 MACHINE=$(uname -m)
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/nightshift-install.XXXXXX")
-trap 'rm -rf "$TMP"' EXIT INT TERM
+MNT=""; STAGE=""; TARGET=""
+cleanup() {
+  if [ -n "$STAGE" ]; then
+    # An interrupted upgrade must leave either the original app or a recoverable backup.
+    if [ -d "$STAGE/previous.app" ] && [ ! -e "$TARGET" ] && [ ! -L "$TARGET" ]; then
+      mv "$STAGE/previous.app" "$TARGET" || true
+    fi
+    if [ -d "$STAGE/previous.app" ]; then
+      say "Previous version saved in $STAGE/previous.app" >&2
+    else
+      rm -R "$STAGE"
+    fi
+  fi
+  if [ -n "$MNT" ]; then hdiutil detach -quiet "$MNT" || return 1; fi
+  rm -R "$TMP"
+}
+trap cleanup EXIT
+trap 'exit 1' INT TERM
 
 # --- 1. find the latest release ---------------------------------------------------------------
 step 1 "Looking up the latest release of $REPO"
@@ -49,7 +66,11 @@ case "$OS" in
     KIND=dmg; ASSET=$(pick_asset "_universal\\.dmg"); [ -n "$ASSET" ] || ASSET=$(pick_asset "_$ARCH\\.dmg")
     ;;
   Linux)
-    case "$MACHINE" in x86_64|amd64) : ;; *) die "no Linux build for $MACHINE yet (only x86_64). Build from source: see README." ;; esac
+    case "$MACHINE" in
+      x86_64|amd64) DEB_ARCH=amd64; RPM_ARCH=x86_64; IMAGE_ARCH=amd64 ;;
+      arm64|aarch64) DEB_ARCH=arm64; RPM_ARCH=aarch64; IMAGE_ARCH=aarch64 ;;
+      *) die "No Linux package for $MACHINE. See README for building from source." ;;
+    esac
     ID=""; ID_LIKE=""
     # shellcheck disable=SC1091
     [ -r /etc/os-release ] && . /etc/os-release
@@ -57,17 +78,12 @@ case "$OS" in
     case "$FAMILY" in
       *" debian "*|*" ubuntu "*)                         KIND=deb ;;
       *" fedora "*|*" rhel "*|*" suse "*|*" opensuse "*) KIND=rpm ;;
-      *" arch "*)                                        KIND=arch ;;
       *)                                                 KIND=appimage ;;
     esac
     case "$KIND" in
-      deb) ASSET=$(pick_asset "_amd64\\.deb") ;;
-      rpm) ASSET=$(pick_asset "\\.x86_64\\.rpm") ;;
-      arch)
-        say "Arch family detected. Install from the AUR package or build the PKGBUILD in app/installer/aur/ (see README)."
-        say "Falling back to the AppImage, which runs on any distribution."
-        KIND=appimage; ASSET=$(pick_asset "_amd64\\.AppImage") ;;
-      appimage) ASSET=$(pick_asset "_amd64\\.AppImage") ;;
+      deb) ASSET=$(pick_asset "_$DEB_ARCH\\.deb") ;;
+      rpm) ASSET=$(pick_asset "\\.$RPM_ARCH\\.rpm") ;;
+      appimage) ASSET=$(pick_asset "_$IMAGE_ARCH\\.AppImage") ;;
     esac
     ;;
   *) die "unsupported OS: $OS (macOS and Linux only)" ;;
@@ -101,40 +117,52 @@ fi
 step 3 "Installing"
 case "$KIND" in
   dmg)
-    MNT="$TMP/mnt"; mkdir -p "$MNT"
-    hdiutil attach -nobrowse -readonly -quiet -mountpoint "$MNT" "$TMP/$FILE" || die "could not mount the disk image"
-    APP=$(find "$MNT" -maxdepth 1 -name '*.app' | head -n 1)
-    [ -n "$APP" ] || { hdiutil detach -quiet "$MNT" || true; die "no .app inside the disk image"; }
+    mkdir -p "$TMP/mnt"
+    hdiutil attach -nobrowse -readonly -quiet -mountpoint "$TMP/mnt" "$TMP/$FILE" || die "could not mount the disk image"
+    MNT="$TMP/mnt"
+    is_nightshift() {
+      [ -d "$1" ] && [ ! -L "$1" ] &&
+        [ "$(plutil -extract CFBundleIdentifier raw "$1/Contents/Info.plist" 2>/dev/null)" = dev.nightshift.app ]
+    }
+    APP="$MNT/$APP_NAME.app"
+    is_nightshift "$APP" || die "expected a Nightshift application in the disk image"
     DEST=/Applications
     if [ ! -w "$DEST" ]; then DEST="$HOME/Applications"; mkdir -p "$DEST"; fi
-    NAME=$(basename "$APP")
-    # copy next to the target first; the old app is replaced only after the copy succeeded
-    rm -rf "${DEST:?}/.$NAME.new" "${DEST:?}/.$NAME.old"
-    if ! cp -R "$APP" "$DEST/.$NAME.new"; then
-      rm -rf "${DEST:?}/.$NAME.new"; hdiutil detach -quiet "$MNT" || true
-      die "copy failed; the installed app (if any) was left untouched"
+    TARGET="$DEST/$APP_NAME.app"
+    STAGE=$(mktemp -d "$DEST/.$APP_NAME.XXXXXX")
+    ditto "$APP" "$STAGE/new.app" || die "could not copy the application"
+    hdiutil detach -quiet "$MNT" || die "could not eject the disk image"
+    MNT=""
+    if [ -e "$TARGET" ] || [ -L "$TARGET" ]; then
+      is_nightshift "$TARGET" || die "another file or application already occupies $TARGET"
+      mv "$TARGET" "$STAGE/previous.app" || die "could not move the previous version"
     fi
-    hdiutil detach -quiet "$MNT" || true
-    [ -e "$DEST/$NAME" ] && mv "$DEST/$NAME" "$DEST/.$NAME.old"
-    if ! mv "$DEST/.$NAME.new" "$DEST/$NAME"; then
-      [ -e "$DEST/.$NAME.old" ] && mv "$DEST/.$NAME.old" "$DEST/$NAME"
-      die "could not put the new app in place; the old one was restored"
-    fi
-    rm -rf "${DEST:?}/.$NAME.old"
-    # the build is not signed or notarized yet, so macOS would quarantine it
-    xattr -dr com.apple.quarantine "$DEST/$(basename "$APP")" || true
-    RUN="open \"$DEST/$(basename "$APP")\""
+    mv "$STAGE/new.app" "$TARGET" || die "could not put the new app in place"
+    if [ -d "$STAGE/previous.app" ]; then rm -R "$STAGE/previous.app"; fi
+    RUN="open \"$TARGET\""
     ;;
   appimage)
-    BIN="$HOME/.local/bin"; APPS="$HOME/.local/share/applications"
+    BIN="$HOME/.local/bin"; DATA="${XDG_DATA_HOME:-$HOME/.local/share}"; APPS="$DATA/applications"
     mkdir -p "$BIN" "$APPS"
     LOWER=$(printf '%s' "$APP_NAME" | tr '[:upper:]' '[:lower:]')
     install -m 755 "$TMP/$FILE" "$BIN/$LOWER.AppImage"
+    # The AppImage runtime can extract the bundled PNG without mounting or starting the UI.
+    # Only use a verified AppImage. A missing icon in an older package must not block launch.
+    ICON=applications-development
+    if [ -n "$SUMS_URL" ] && [ "$(dd if="$BIN/$LOWER.AppImage" bs=1 skip=8 count=2 2>/dev/null)" = AI ] &&
+       (cd "$TMP" && unset APPIMAGE_EXTRACT_AND_RUN && "$BIN/$LOWER.AppImage" --appimage-extract "$APP_NAME.png" >/dev/null 2>&1) &&
+       [ -f "$TMP/squashfs-root/$APP_NAME.png" ]; then
+      ICON_DIR="$DATA/icons/hicolor/512x512/apps"
+      mkdir -p "$ICON_DIR"
+      install -m 644 "$TMP/squashfs-root/$APP_NAME.png" "$ICON_DIR/$LOWER.png"
+      ICON="$LOWER"
+    fi
     cat > "$APPS/$LOWER.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=$APP_NAME
-Comment=Hand work to coding agents and stay away until they call you
+Comment=Run coding agents and review their changes
+Icon=$ICON
 Exec="$BIN/$LOWER.AppImage"
 Terminal=false
 Categories=Development;
@@ -146,7 +174,7 @@ EOF
     # a system package needs root; the script does not use sudo on its own
     mkdir -p "$HOME/Downloads"
     cp "$TMP/$FILE" "$HOME/Downloads/$FILE"
-    if [ "$KIND" = deb ]; then CMD="sudo dpkg -i \"$HOME/Downloads/$FILE\" || sudo apt-get install -f"
+    if [ "$KIND" = deb ]; then CMD="sudo apt install \"$HOME/Downloads/$FILE\""
     elif have zypper; then CMD="sudo zypper install \"$HOME/Downloads/$FILE\""
     else CMD="sudo dnf install \"$HOME/Downloads/$FILE\""; fi
     say "Verified package saved to $HOME/Downloads/$FILE. Install it with:"

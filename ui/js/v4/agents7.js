@@ -13,10 +13,22 @@
   }
   // the project of a folder: the longest project path that is the folder or holds it
   function projectOfPath(cwd, projects) {
-    const c = String(cwd || '').replace(/\/+$/, '');
-    let best = null;
-    for (const p of projects || []) { const pp = String(p.path || '').replace(/\/+$/, ''); if (pp && (c === pp || c.startsWith(pp + '/')) && (!best || pp.length > best.path.length)) best = { id: p.id, path: pp }; }
-    return best ? best.id : '';
+    function normal(path) {
+      const raw = String(path || '');
+      const windows = /^(?:[a-z]:[\\/]|[\\/]{2}[^\\/])/i.test(raw);
+      const full = windows ? raw.replace(/\\/g, '/').toLowerCase()
+        .replace(/^\/\/\?\/unc\//, '//').replace(/^\/\/\?\/([a-z]:\/)/, '$1') : raw;
+      return full.replace(/\/+$/, '') || (full.startsWith('/') ? '/' : '');
+    }
+    const c = normal(cwd);
+    let id = '', longest = 0;
+    for (const project of projects || []) {
+      const path = normal(project.path);
+      if (path.length <= longest) continue;
+      const inside = path === '/' ? /^\/(?!\/)/.test(c) : c.startsWith(path + '/');
+      if (c === path || inside) { id = project.id; longest = path.length; }
+    }
+    return id;
   }
   // 1234 -> "1.2k", 2500000 -> "2.5M"; the card shows tokens only when the CLI's own files gave them
   const fmtTok = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1).replace(/\.0$/, '') + 'k' : String(n));
@@ -31,6 +43,16 @@
     const i = order.indexOf(current);
     for (let k = 1; k <= order.length; k++) { const id = order[(i + k + order.length) % order.length]; if (waiting.includes(id)) return id; }
     return waiting[0];
+  }
+  // Match a path as written on either platform, without changing its spelling for Git.
+  function filterFiles(files, query, pathOf = file => file.path) {
+    const normalize = value => String(value || '').normalize('NFC').replace(/\\/g, '/').toLowerCase();
+    const words = normalize(query).trim().split(/\s+/).filter(Boolean);
+    if (!words.length) return files;
+    return files.filter(file => {
+      const path = normalize(pathOf(file));
+      return words.every(word => path.includes(word));
+    });
   }
   // a unified diff -> lines with a kind for colour (no HTML: the window draws text nodes)
   const diffLines = (text) => String(text || '').split('\n').map((x) => ({ text: x, kind: /^@@/.test(x) ? 'hunk' : /^(\+\+\+|---|diff |index )/.test(x) ? 'meta' : /^\+/.test(x) ? 'add' : /^-/.test(x) ? 'del' : 'ctx' }));
@@ -51,7 +73,7 @@
   }
   // "ждёт тебя" makes a sound only when the agents' switch, the settings' sound and the quiet hours all allow it
   const soundOn = (pref, notify, d) => !!pref && (notify || {}).sound !== 'none' && !inQuiet(d, (notify || {}).quiet_from, (notify || {}).quiet_to);
-  root.NSAgents = { groupTabs, projectOfPath, fmtTok, useText, nextWaiting, diffLines, shortTitle, TEMPLATES, inQuiet, soundOn };
+  root.NSAgents = { groupTabs, projectOfPath, fmtTok, useText, nextWaiting, filterFiles, diffLines, shortTitle, TEMPLATES, inQuiet, soundOn };
   if (typeof document === 'undefined' || !root.NS || !root.NS.h) return;
 
   // ---------- the window ----------
@@ -175,42 +197,54 @@
   // ---------- "Новый агент": env, model, where, the task ----------
   let pop = null;
   const LKEY = 'ns.launch7';
-  const closePop = () => { if (pop) { pop.remove(); pop = null; document.removeEventListener('mousedown', onDocPop, true); document.removeEventListener('keydown', onKeyPop, true); document.removeEventListener('focusin', onFocusPop, true); } };
-  const onDocPop = (e) => { if (pop && !pop.contains(e.target)) closePop(); };
-  // Esc wherever the focus is: a click on an env redraws its button and the focus falls to the page (QA 30.10.2026)
-  // role=dialog: Tab that leaves the popover comes back to its first field (WebKit tabs only through fields, so a
-  // "last button" check never fired there); the popover stayed open while the focus walked the window behind
-  const onFocusPop = (e) => { if (pop && !pop.contains(e.target)) { const f = pop.querySelector('select:not([hidden]), textarea'); if (f) f.focus(); } };
-  const onKeyPop = (e) => { if (pop && e.key === 'Escape' && !pop.contains(document.activeElement)) { e.preventDefault(); e.stopPropagation(); const a = popFrom; closePop(); if (a) a.focus(); } };
-  let popFrom = null;
-  async function launcher(anchor) {
-    if (pop) { closePop(); return; }
-    const last = (() => { try { return JSON.parse(NS.storage.get(LKEY) || '{}'); } catch (e) { return {}; } })();
+  // Drafts stay in this window only, scoped to the explicitly selected project.
+  const drafts = new Map();
+  function launcher(anchor) {
+    if (pop) return;
+    let last = {};
+    try { last = JSON.parse(NS.storage.get(LKEY) || '{}') || {}; } catch (e) { /* default choices */ }
     const envs = S().envs.filter((e) => e.state === 'ok' && !e.custom);
-    const focusEnv = NS.tabs && NS.tabs.active && NS.tabs.active.env;
-    let envId = (envs.find((e) => e.id === (focusEnv || last.env)) || envs[0] || {}).id;
-    let own = !!last.own;
-    // the project picked in the column head is an explicit choice: it beats the project of whatever tab happens to be in front
+    const focusEnv = (NS.envrail && NS.envrail.filter) || (NS.tabs && NS.tabs.active && NS.tabs.active.env);
+    let envId = (envs.find((e) => e.id === focusEnv) || envs.find((e) => e.id === last.env) || envs[0] || {}).id;
     let proj = NS.store.project(NS.projects.current() || projectOf(NS.tabs && NS.tabs.active)) || null;
-    const projSel = S().projects.length > 1 ? h('select', { class: 'l7-model l7-proj', 'aria-label': t('agents.l_project'), onchange: (e) => { proj = NS.store.project(e.target.value) || null; drawWhere(); } },
-      h('option', { value: '', text: t('agents.no_project') }), ...S().projects.map((p) => h('option', { value: p.id, text: p.name, selected: !!proj && p.id === proj.id }))) : null;
-    const envRow = h('div', { class: 'l7-envs', role: 'radiogroup', 'aria-label': t('agents.l_env') });
+    if (!proj && S().projects.length === 1) proj = S().projects[0];
+    let own = last.own !== false, busy = false;
+    const draftKey = () => proj ? proj.id : '';
+    const projSel = h('select', { class: 'l7-model l7-proj', 'aria-label': t('agents.l_project'), onchange: (e) => {
+      const unassigned = !proj && e.target.value && !drafts.has(e.target.value);
+      if (unassigned) drafts.delete(''); else rememberDraft();
+      proj = NS.store.project(e.target.value) || null;
+      if (!unassigned) task.value = drafts.get(draftKey()) || '';
+      drawWhere(); library.draw();
+    } }, h('option', { value: '', text: t('agents.no_project') }),
+    ...NS.projects.ordered().map((p) => h('option', { value: p.id, text: p.name, title: p.path, selected: !!proj && p.id === proj.id })));
+    const envRow = h('select', { class: 'l7-model l7-envs', 'aria-label': t('agents.l_env'), onchange: () => {
+      envId = envRow.value; drawModels(); drawEffort();
+    } }, envs.map((e) => h('option', { class: 'l7-env', value: e.id, selected: e.id === envId, text: e.name })));
     const model = h('select', { class: 'l7-model', 'aria-label': t('agents.l_model') });
     const effort = h('select', { class: 'l7-model', 'aria-label': t('effort.title'), title: t('effort.d') });
-    const effortLbl = h('label', { class: 'l7-lbl', text: t('effort.title') });
+    const effortLbl = h('span', { class: 'l7-lbl', text: t('effort.title') });
     const task = h('textarea', root.NSPalette.quiet({ class: 'l7-task', rows: 3, placeholder: t('agents.l_task_ph'), 'aria-label': t('agents.l_task') }));
     const where = h('div', { class: 'l7-where', role: 'radiogroup', 'aria-label': t('agents.l_where') });
-    const tpl = h('div', { class: 'l7-tpl' }, TEMPLATES.map((k) => h('button', { type: 'button', class: 'chip7', text: t('agents.tpl_' + k), onclick: () => { task.value = t('agents.tpl_' + k + '_p'); task.focus(); } })));
-    const go = h('button', { type: 'button', class: 'btn primary l7-go', onclick: () => run() }, h('span', { text: t('agents.l_go') }), h('kbd', { text: mac() ? '⌘↵' : 'Ctrl+↵' }));
-    function drawEnvs() {
-      clear(envRow).append(...envs.map((e) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(e.id === envId), class: 'l7-env' + (e.id === envId ? ' on' : ''), dataset: { env: e.id },
-        onclick: () => { envId = e.id; drawEnvs(); drawModels(); drawEffort(); } }, envIcon(e.id), h('span', { text: e.name }))));
-      if (!envs.length) envRow.append(h('p', { class: 'mute', text: t('agents.l_no_env') }));
+    task.value = drafts.get(draftKey()) || '';
+    function insert(text) {
+      if (task.value.trim() !== text) task.value = (task.value.trim() ? task.value.trimEnd() + '\n' : '') + text;
+      library.collapse();
+      task.focus(); task.setSelectionRange(task.value.length, task.value.length);
     }
+    const library = NS.prompts.library(task, draftKey, insert);
+    const tpl = h('div', { class: 'l7-tpl' }, TEMPLATES.map((k) => h('button', { type: 'button', class: 'chip7',
+      text: t('agents.tpl_' + k), onclick: () => insert(t('agents.tpl_' + k + '_p')) })), library.toggle);
+    const goText = h('span', { text: t('agents.l_go') });
+    const go = h('button', { type: 'button', disabled: !envId, class: 'btn primary l7-go', onclick: run }, goText, h('kbd', { text: mac() ? '⌘↵' : 'Ctrl+↵' }));
+    const error = h('div', { class: 'l7-error', role: 'alert', hidden: true });
     function drawModels() {
       if (!envId) return;
       const cat = S().catalogs.get(envId);
-      if (!cat) { NS.store.loadCatalog(envId).then(() => pop && drawModels()).catch(() => {}); }
+      const requested = envId;
+      if (!cat) NS.store.loadCatalog(requested).then((loaded) => {
+        if (loaded && dialog.isConnected && requested === envId && !busy) drawModels();
+      });
       const fams = ((cat && cat.families) || []).filter((f) => f.id !== NS.models.CLI_DEFAULT);
       const cur = NS.store.envSettings(envId).default_model, curFam = cur && cur.family;
       clear(model).append(h('option', { value: '', text: t('model.cli_default') }), ...fams.map((f) => h('option', { value: f.id, text: f.label, selected: f.id === curFam })));
@@ -222,63 +256,86 @@
       clear(effort).append(h('option', { value: '', text: t('effort.cli') }), ...levels.map((l) => h('option', { value: l, text: t('effort.' + l), selected: l === cur })));
     }
     function drawWhere() {
-      if (!proj) own = false;   // the copy needs a project: a choice remembered from the last run stayed on, greyed out
-      const opt = (val, label, desc, off) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(own === val), class: 'l7-w' + (own === val ? ' on' : ''), disabled: !!off, title: desc,
-        onclick: () => { own = val; drawWhere(); } }, h('b', { text: label }), h('small', { text: desc }));
-      clear(where).append(opt(false, t('agents.l_here', { name: proj ? proj.name : '~' }), t('agents.l_here_d')),
-        opt(true, t('agents.l_own'), proj ? t('agents.l_own_d') : t('agents.l_own_off'), !proj));
+      error.hidden = true;
+      projSel.title = proj ? proj.path : t('agents.no_project');
+      const opt = (val, label, desc) => h('button', { type: 'button', role: 'radio', 'aria-checked': String((!!proj && own) === val),
+        class: 'l7-w' + ((!!proj && own) === val ? ' on' : ''), disabled: val && !proj,
+        onclick: () => { own = val; drawWhere(); where.children[val ? 0 : 1].focus(); } }, h('b', { text: label }), h('small', { text: desc }));
+      clear(where).append(opt(true, t('agents.l_own'), t(proj ? 'agents.l_own_d' : 'agents.l_own_off')),
+        opt(false, t('agents.l_here', { name: proj ? proj.name : '~' }), t(proj ? 'agents.l_here_d' : 'agents.home')));
+    }
+    function rememberDraft() {
+      if (task.value.trim()) drafts.set(draftKey(), task.value); else drafts.delete(draftKey());
+    }
+    function close(sent = false) {
+      if (busy && !sent) return;
+      if (sent) drafts.delete(draftKey()); else rememberDraft();
+      dialog.close(); dialog.remove(); pop = null;
+      if (!sent && anchor.isConnected) anchor.focus();
+    }
+    function pending(value) {
+      busy = value;
+      form.inert = value;
+      cancel.disabled = value;
+      go.disabled = value || !envId;
+      goText.textContent = t(value ? 'agents.preparing' : 'agents.l_go');
     }
     async function run() {
-      if (!envId) return;
+      if (busy || !envId) return;
       const env = NS.store.env(envId), cat = S().catalogs.get(envId);
-      const fam = model.value, mArg = fam ? root.NSTerm.modelArg({ family: fam, version: null }, cat, envId) : null;
-      const prompt = task.value.trim();
-      NS.storage.set(LKEY, JSON.stringify({ env: envId, own }));
-      // the level picked here stays the env's level: the next agent, the chat and the tasks of this env think the same way
+      if (!env || env.state !== 'ok') { error.hidden = false; error.textContent = t('agents.l_no_env'); return; }
+      const fam = model.value, prompt = task.value.trim();
       const eff = effort.hidden ? null : effort.value || null;
-      if (!effort.hidden && eff !== (NS.store.envSettings(envId).effort || null)) NS.store.saveEnvSettings(envId, { effort: eff }).catch((e) => toast(errText(e), true));
-      const extra = { model: mArg, effort: eff, prompt: prompt || undefined, title: prompt ? shortTitle(prompt) : env.name, cwd: proj ? proj.path : undefined };
+      const extra = { model: fam ? root.NSTerm.modelArg({ family: fam, version: null }, cat, envId) : null,
+        effort: eff, prompt: prompt || undefined, title: prompt ? shortTitle(prompt) : env.name, cwd: proj ? proj.path : null };
+      pending(true); error.hidden = true;
       if (own && proj) {
-        go.disabled = true;
-        try { const w = await call('agent_worktree', { projectId: proj.id, name: prompt || env.name }); extra.cwd = w.path; extra.branch = w.branch; }
-        catch (e) {
-          go.disabled = false;
-          if (NS.projects.gitUnseen(errText(e))) { closePop(); if (await NS.projects.trustGit(proj.path)) toast(NS.t('git.trust_again')); return; }
-          toast(NS.errHuman(errText(e)), true); return;
+        try {
+          const w = await call('agent_worktree', { projectId: proj.id, name: prompt || env.name });
+          extra.cwd = w.path; extra.branch = w.branch;
+        } catch (e) {
+          pending(false);
+          if (NS.projects.gitUnseen(NS.api.errText(e))) {
+            if (await NS.projects.trustGit(proj.path)) { error.hidden = false; error.textContent = t('git.trust_again'); }
+          } else { error.hidden = false; error.textContent = errText(e); }
+          go.focus(); return;
         }
       }
-      closePop();
-      const f = NS.term.envFields(envId, extra);
-      if (proj) f.project = proj.id;
-      NS.term.open(f);
+      NS.storage.set(LKEY, JSON.stringify({ env: envId, own }));
+      if (!effort.hidden && eff !== (NS.store.envSettings(envId).effort || null)) NS.store.saveEnvSettings(envId, { effort: eff }).catch((e) => toast(errText(e), true));
+      const fields = NS.term.envFields(envId, extra);
+      if (proj) fields.project = proj.id;
+      else fields.cwd = null;
+      close(true);
+      if (NS.envrail && NS.envrail.filter && NS.envrail.filter !== envId) NS.envrail.setFilter(envId);
+      NS.term.open(fields);
+      NS.prompts.remember(draftKey(), prompt);
     }
-    const more = (icon, label, fn) => h('button', { type: 'button', class: 'l7-more-b', onclick: () => { closePop(); fn(); } }, icon, h('span', { text: label }));
-    pop = h('div', { class: 'launch7', role: 'dialog', 'aria-label': t('agents.new'),
+    const more = (icon, label, fn) => h('button', { type: 'button', class: 'l7-more-b', onclick: () => { close(); fn(); } }, icon, h('span', { text: label }));
+    const cancel = h('button', { type: 'button', class: 'btn', text: t('dlg.cancel'), onclick: () => close() });
+    const field = (label, input) => h('label', { class: 'l7-field' }, h('span', { class: 'l7-lbl', text: t(label) }), input);
+    const form = h('div', { class: 'l7-body' },
+      h('div', { class: 'l7-pair' }, field('agents.l_project', projSel), field('agents.l_env', envRow)),
+      !envId ? h('button', { type: 'button', class: 'btn', text: t('agents.l_no_env'), onclick: () => { close(); NS.shell.nav('settings', { section: 'basic' }); } }) : null,
+      task, tpl, library.panel, where,
+      h('details', { class: 'l7-advanced' }, h('summary', { text: t('agents.options') }),
+        h('div', { class: 'l7-pair' }, field('agents.l_model', model), h('label', { class: 'l7-field' }, effortLbl, effort)),
+        h('div', { class: 'l7-more' },
+          more(ic('i-chat'), t('agents.m_chat'), () => NS.tabs.newTab('chat')),
+          more(h('span', { class: 't-glyph', text: '>_' }), t('agents.m_shell'), () => NS.term.open()),
+          more(ic('i-swarm'), t('agents.m_swarm'), () => swarmChat()),
+          more(ic('i-fact'), t('nav.factory'), () => NS.shell.nav('factory', { env: S().lastEnv })))));
+    const dialog = pop = h('dialog', { class: 'launch7', 'aria-label': t('agents.new'),
+      oncancel: (e) => { e.preventDefault(); close(); },
       onkeydown: (e) => {
-        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closePop(); anchor.focus(); }
-        else if (e.key === 'Enter' && (mac() ? e.metaKey : e.ctrlKey)) { e.preventDefault(); run(); }
-      } },
-    h('div', { class: 'l7-h' }, h('b', { text: t('agents.new') }), h('small', { text: t('agents.new_d') })),
-    h('label', { class: 'l7-lbl', text: t('agents.l_env') }), envRow,
-    h('label', { class: 'l7-lbl', text: t('agents.l_model') }), model,
-    effortLbl, effort,
-    projSel ? h('label', { class: 'l7-lbl', text: t('agents.l_project') }) : null, projSel,
-    h('label', { class: 'l7-lbl', text: t('agents.l_where') }), where,
-    h('label', { class: 'l7-lbl', text: t('agents.l_task') }), task, tpl,
-    h('div', { class: 'l7-foot' }, go),
-    h('div', { class: 'l7-more' },
-      more(ic('i-chat'), t('agents.m_chat'), () => NS.tabs.newTab('chat')),
-      more(h('span', { class: 't-glyph', text: '>_' }), t('agents.m_shell'), () => NS.term.open()),
-      more(ic('i-swarm'), t('agents.m_swarm'), () => swarmChat()),
-      more(ic('i-fact'), t('nav.factory'), () => NS.shell.nav('factory', { env: S().lastEnv }))));
-    drawEnvs(); drawModels(); drawEffort(); drawWhere();
-    const r = anchor.getBoundingClientRect();
-    NS.setVars(pop, { '--x': r.left + 'px', '--y': (r.bottom + 8) + 'px' });
-    document.body.append(pop);
-    setTimeout(() => document.addEventListener('mousedown', onDocPop, true), 0);
-    document.addEventListener('keydown', onKeyPop, true);
-    document.addEventListener('focusin', onFocusPop, true);
-    popFrom = anchor;
+        if (e.key === 'Escape' && !library.panel.hidden && !e.isComposing) {
+          e.preventDefault(); e.stopPropagation(); library.collapse(); library.toggle.focus(); return;
+        }
+        if (e.key === 'Enter' && !e.isComposing && (mac() ? e.metaKey : e.ctrlKey)) { e.preventDefault(); e.stopPropagation(); run(); }
+      } }, h('h2', { text: t('agents.new') }), form, error, h('div', { class: 'l7-foot' }, cancel, go));
+    drawModels(); drawEffort(); drawWhere();
+    document.body.append(dialog);
+    dialog.showModal();
     task.focus();
   }
   // "Рой": a chat of the env in focus with the swarm switched on for the next task
@@ -320,46 +377,163 @@
   if (NS.auto && NS.auto.open) cmd({ id: 'agents.auto', labelKey: 'agents.m_auto', group: 'cmd.g.agents', order: 9, run: () => NS.auto.open() });
 
   // ---------- "Изменения" of an agent: what it changed in its folder, a file's diff, revert, merge its own copy ----------
-  function changesPanel(pane, anchorPane) {
+  function changesPanel(pane, anchorPane, opener) {
     const old = anchorPane.querySelector('.chg7');
-    if (old) { old.remove(); return; }
+    const toggle = () => anchorPane.querySelector('.chg7-toggle');
+    function close() {
+      anchorPane.querySelector('.chg7')?.remove();
+      toggle()?.setAttribute('aria-expanded', 'false');
+      (opener?.isConnected ? opener : toggle())?.focus();
+    }
+    if (old) return close();
+    let request = 0;
+    let selectedPath, snapshot, visiblePath;
     const list = h('div', { class: 'chg7-list' }), diff = h('div', { class: 'chg7-diff' }), head = h('div', { class: 'chg7-h' });
-    // tabIndex: a click on the diff puts the focus in the panel and Esc reaches it; Esc in the terminal stays the CLI's
-    const panel = h('aside', { class: 'chg7', tabIndex: -1, 'aria-label': t('agents.chg'), onkeydown: (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); panel.remove(); } } }, head, list, diff);
+    const filterLabel = t('agents.filter_files');
+    const filter = h('input', root.NSPalette.quiet({ type: 'text', class: 'chg7-filter', placeholder: filterLabel,
+      'aria-label': filterLabel, title: filterLabel + (mac() ? ' (⌘F)' : ' (Ctrl+F)'), oninput: renderFiles }));
+    const reset = h('button', { type: 'button', class: 'pt chg7-reset', title: t('agents.filter_clear'),
+      'aria-label': t('agents.filter_clear'), text: '×', onclick: clearFilter });
+    const count = h('span', { class: 'chg7-count', role: 'status' });
+    const search = h('div', { class: 'chg7-search', hidden: true }, h('label', {}, ic('l-search'), filter), reset, count);
+    const tools = h('div', { class: 'chg7-tools', hidden: true });
+    let wrapped = NS.storage.get('ns.diff.wrap') !== 'off';
+    const wrap = h('button', { type: 'button', class: 'chip7 chg7-wrap', text: t('agents.wrap'),
+      'aria-pressed': String(wrapped), onclick: () => {
+        wrapped = !wrapped;
+        wrap.setAttribute('aria-pressed', String(wrapped));
+        diff.classList.toggle('wrapped', wrapped);
+        NS.storage.set('ns.diff.wrap', wrapped ? 'on' : 'off');
+      } });
+    diff.classList.toggle('wrapped', wrapped);
+    function clearFilter() {
+      filter.value = ''; renderFiles(); filter.focus();
+    }
+    const dismiss = h('button', { type: 'button', class: 'pt chg7-close', 'aria-label': t('agents.chg_close'), title: t('agents.chg_close'), text: '×', onclick: close });
+    const refresh = h('button', { type: 'button', class: 'pt chg7-refresh', 'aria-label': t('agents.chg_refresh'), title: t('agents.chg_refresh'), onclick: () => load() }, ic('i-refresh'));
+    const panel = h('aside', { class: 'chg7', tabIndex: -1, 'aria-label': t('agents.chg'), onkeydown: (e) => {
+      if (e.isComposing) return;
+      if (e.key === 'Escape') {
+        e.preventDefault(); e.stopPropagation();
+        if (!search.hidden && filter.value) clearFilter(); else close();
+        return;
+      }
+      if (!search.hidden && (mac() ? e.metaKey : e.ctrlKey) && !e.altKey && e.code === 'KeyF') {
+        e.preventDefault(); e.stopPropagation(); filter.focus(); filter.select(); return;
+      }
+      if (e.target === filter && (e.key === 'ArrowDown' || e.key === 'Enter')) {
+        e.preventDefault(); e.stopPropagation();
+        const first = list.querySelector('.chg7-f.on') || list.querySelector('.chg7-f');
+        first?.focus(); return;
+      }
+      if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && e.target.matches('.chg7-f')) {
+        e.preventDefault(); e.stopPropagation();
+        const files = [...list.querySelectorAll('.chg7-f')];
+        const next = files[files.indexOf(e.target) + (e.key === 'ArrowDown' ? 1 : -1)];
+        if (next) { next.focus(); next.click(); }
+      }
+    } }, head, search, list, tools, diff);
     anchorPane.append(panel);
+    toggle()?.setAttribute('aria-expanded', 'true');
+    panel.focus();
+    function failed(el, e, retry) {
+      clear(el).append(h('p', { class: 'bad', role: 'alert', text: errText(e) }),
+        h('button', { type: 'button', class: 'btn sm chg7-retry', text: t('act.retry'), onclick: retry }));
+    }
     async function load() {
+      const current = ++request;
+      if (panel.contains(document.activeElement)) panel.focus();
+      snapshot = visiblePath = undefined;
+      search.hidden = tools.hidden = true;
+      clear(head).append(h('b', { text: t('agents.chg') }), dismiss);
+      clear(diff);
       clear(list).append(h('p', { class: 'mute', text: t('agents.chg_loading') }));
       let c;
-      try { c = await call('agent_changes', { cwd: pane.cwd }); } catch (e) { clear(list).append(h('p', { class: 'bad', text: errText(e) })); return; }
-      NS.append(clear(head), [h('b', { text: t('agents.chg') }), h('small', { class: 'mute', text: c.branch ? c.branch + (c.base ? ' → ' + c.base : '') : '' }),
-        c.own_worktree && c.files.length ? h('button', { type: 'button', class: 'btn primary sm', text: t('agents.merge', { base: c.base || 'main' }), onclick: () => merge(c) }) : null,
+      try { c = await call('agent_changes', { cwd: pane.cwd }); }
+      catch (e) { if (panel.isConnected && current === request) failed(list, e, load); return; }
+      if (!panel.isConnected || current !== request) return;
+      const branch = c.branch ? c.branch + (c.base && c.base !== c.branch ? ' → ' + c.base : '') : '';
+      const action = t('agents.merge', { base: c.base || 'main' });
+      NS.append(clear(head), [h('b', { text: t('agents.chg') }), h('small', { class: 'mute', text: branch, title: branch }),
+        c.own_worktree && c.files.length ? h('button', { type: 'button', class: 'btn primary sm', text: action, title: action, onclick: () => merge(c) }) : null,
         // nothing left that the base lacks: the copy can go (before, copies piled up under the app's data for ever)
         c.own_worktree && !c.files.length ? h('button', { type: 'button', class: 'btn sm', text: t('agents.wt_drop'), onclick: () => drop() }) : null,
-        h('button', { type: 'button', class: 'pt', 'aria-label': t('term.find_close'), text: '×', onclick: () => panel.remove() })]);
+        refresh, dismiss]);
       if (!c.repo) { clear(list).append(h('p', { class: 'mute', text: t('agents.chg_norepo') })); return; }
       if (!c.files.length) { clear(list).append(h('p', { class: 'mute', text: t('agents.chg_none') })); clear(diff); return; }
-      // the path is cut from the left (direction: rtl); the marks keep a leading «.» of `.gitattributes` in front
-      clear(list).append(...c.files.map((f) => h('div', { class: 'chg7-f', role: 'button', tabIndex: 0, dataset: { st: f.status }, onclick: () => show(f), onkeydown: (e) => { if (e.key === 'Enter') show(f); } },
-        h('i', { class: 'chg7-s', text: f.status }), h('span', { class: 'chg7-p', text: '\u200e' + f.path + '\u200e', title: f.path }),
-        h('small', { class: 'chg7-n' }, f.add ? h('span', { class: 'add', text: '+' + f.add }) : null, f.del ? h('span', { class: 'del', text: '−' + f.del }) : null),
-        h('button', { type: 'button', class: 'pt', title: t('agents.revert'), 'aria-label': t('agents.revert') + ' ' + f.path, text: '↺', onclick: (e) => { e.stopPropagation(); revert(f); } }))));
-      show(c.files[0]);
+      snapshot = c;
+      search.hidden = c.files.length < 2 && !filter.value;
+      renderFiles();
+    }
+    function renderFiles() {
+      if (!snapshot) return;
+      const { files, truncated } = snapshot;
+      const matches = filterFiles(files, filter.value);
+      reset.hidden = !filter.value;
+      count.textContent = matches.length + ' / ' + files.length + (truncated ? '+' : '');
+      count.title = t('agents.filter_count', { shown: matches.length, total: files.length });
+      count.setAttribute('aria-label', count.title);
+      const current = matches.find(f => f.path === selectedPath) || matches[0];
+      clear(list).append(...matches.map((f) => h('div', { class: 'chg7-row' },
+        h('button', { type: 'button', class: 'chg7-f', dataset: { st: f.status }, onclick: () => show(f) },
+          h('i', { class: 'chg7-s', text: f.status }), h('span', { class: 'chg7-p', text: '\u200e' + f.path + '\u200e', title: f.path }),
+          h('small', { class: 'chg7-n' }, f.add ? h('span', { class: 'add', text: '+' + f.add }) : null, f.del ? h('span', { class: 'del', text: '−' + f.del }) : null)),
+        h('button', { type: 'button', class: 'pt', title: t('agents.revert'), 'aria-label': t('agents.revert') + ' ' + f.path, text: '↺', onclick: () => revert(f) }))));
+      if (truncated) list.prepend(h('p', { class: 'chg7-cut', role: 'status', text: t('agents.chg_limited', { n: files.length }) }));
+      if (!current) {
+        request++; // a reply for the previous file may still be in flight
+        visiblePath = undefined;
+        tools.hidden = true;
+        clear(diff);
+        list.append(h('p', { class: 'mute', role: 'status', text: t('agents.filter_empty') }));
+      } else if (current.path !== visiblePath) show(current);
+      else highlight(current);
+    }
+    function highlight(f) {
+      let selected;
+      for (const el of list.querySelectorAll('.chg7-f')) {
+        const active = el.querySelector('.chg7-p').title === f.path;
+        el.classList.toggle('on', active);
+        el.setAttribute('aria-pressed', String(active));
+        if (active) selected = el;
+      }
+      if (selected) {
+        const row = selected.getBoundingClientRect(), box = list.getBoundingClientRect();
+        if (row.top < box.top) list.scrollTop += row.top - box.top;
+        else if (row.bottom > box.bottom) list.scrollTop += row.bottom - box.bottom;
+      }
     }
     async function show(f) {
-      for (const el of list.querySelectorAll('.chg7-f')) el.classList.toggle('on', el.querySelector('.chg7-p').title === f.path);   // the text carries direction marks
+      // Stale replies must not replace the file the user has just selected.
+      const current = ++request;
+      visiblePath = selectedPath = f.path;
+      highlight(f);
+      tools.hidden = true;
+      diff.scrollTop = diff.scrollLeft = 0;
       clear(diff).append(h('p', { class: 'mute', text: t('agents.chg_loading') }));
       try {
         const d = await call('agent_file_diff', { cwd: pane.cwd, file: f.path });
+        if (!panel.isConnected || current !== request) return;
         const text = typeof d === 'string' ? d : d.text;
-        NS.append(clear(diff), [h('pre', { class: 'chg7-pre' }, diffLines(text).map((l) => h('span', { class: 'dl ' + l.kind, text: l.text + '\n' }))), d && d.truncated ? h('p', { class: 'mute', text: t('agents.chg_cut') }) : null]);
-      } catch (e) { clear(diff).append(h('p', { class: 'bad', text: errText(e) })); }
+        if (!text) { clear(diff).append(h('p', { class: 'mute', text: t('agents.diff_empty') })); return; }
+        const pre = h('pre', { class: 'chg7-pre', tabIndex: 0, 'aria-label': f.path },
+          diffLines(text).map((l, i, lines) => h('span', { class: 'chg7-line ' + l.kind, text: l.text + (i < lines.length - 1 ? '\n' : '') })));
+        const copy = h('button', { type: 'button', class: 'chip7 chg7-copy',
+          text: t(d.truncated ? 'agents.copy_part' : 'agents.copy_diff'), onclick: () => NS.copyText(pre, 'agents.copied', 'agents.copy_manual', text) });
+        clear(tools).append(wrap, copy);
+        tools.hidden = false;
+        NS.append(clear(diff), [pre, d.truncated ? h('p', { class: 'mute', text: t('agents.chg_cut') }) : null]);
+      } catch (e) { if (panel.isConnected && current === request) failed(diff, e, () => show(f)); }
     }
     async function revert(f) {
-      if (!(await NS.projects.confirm(t('agents.revert_q', { file: f.path }), f.status === '?' ? t('agents.revert_new') : t('agents.revert_d'), t('agents.revert')))) return;
+      const message = f.status === '?' || f.status === 'A' ? t('agents.revert_new') : t('agents.revert_d');
+      if (!(await NS.projects.confirm(t('agents.revert_q', { file: f.path }), message, t('agents.revert')))) return;
       try { await call('agent_revert_file', { cwd: pane.cwd, file: f.path }); toast(t('agents.reverted', { file: f.path })); load(); } catch (e) { toast(errText(e), true); }
     }
     async function merge(c) {
-      if (!(await NS.projects.confirm(t('agents.merge_q', { base: c.base || 'main' }), t('agents.merge_d', { n: c.files.length }), t('agents.merge', { base: c.base || 'main' })))) return;
+      const filtered = filterFiles(c.files, filter.value).length !== c.files.length;
+      const message = t(c.truncated ? 'agents.merge_limited' : filtered ? 'agents.merge_filtered' : c.files.length === 1 ? 'agents.merge_one' : 'agents.merge_d', { n: c.files.length });
+      if (!(await NS.projects.confirm(t('agents.merge_q', { base: c.base || 'main' }), message, t('agents.merge_confirm')))) return;
       try { const r = await call('agent_merge', { cwd: pane.cwd, message: pane.title || 'agent work' }); toast(r && r.merged ? t('agents.merged', { base: c.base || 'main' }) : t('agents.not_merged')); load(); } catch (e) { toast(errText(e), true); }
     }
     // the pane closes first (its CLI runs inside the copy; the question above already said the tab goes), then the core removes
@@ -378,9 +552,10 @@
   NS.registry.extend('paneHeader', { id: 'agent7', kinds: ['term'], order: 40, render(el, pane) {
     if (!pane.cwd) return;
     const chat = pane.env ? h('button', { type: 'button', class: 'pt pt-l', title: t('agents.as_chat_d'), onclick: (e) => { e.stopPropagation(); NS.tabs.focusPane(pane.id); NS.tabs.split('h', 'chat'); } }, ic('i-chat'), h('span', { text: t('agents.as_chat') })) : null;
-    const chg = h('button', { type: 'button', class: 'pt pt-l', title: t('agents.chg_d'), onclick: (e) => { e.stopPropagation(); changesPanel(pane, el.closest('.pane')); } }, ic('i-branch'), h('span', { text: t('agents.chg') }));
+    const chg = h('button', { type: 'button', class: 'pt pt-l chg7-toggle', title: t('agents.chg_d'), 'aria-expanded': String(!!el.closest('.pane')?.querySelector('.chg7')),
+      onclick: (e) => { e.stopPropagation(); changesPanel(pane, el.closest('.pane')); } }, ic('i-branch'), h('span', { text: t('agents.chg') }));
     el.append(...[chat, chg].filter(Boolean));
   } });
 
-  NS.agents = { waitingCount: () => waiting().length, groups, groupHead, changed, calling, waitButton, launcher, jumpNext, projectOf, chime, useOf: (paneId) => useText(usage.get(paneId), t) };
+  NS.agents = { waitingCount: () => waiting().length, groups, groupHead, changed, calling, waitButton, launcher, jumpNext, projectOf, chime, changesPanel, useOf: (paneId) => useText(usage.get(paneId), t) };
 })(typeof window !== 'undefined' ? window : globalThis);

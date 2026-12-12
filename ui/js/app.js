@@ -34,6 +34,8 @@
     api.listen('chat-delta', (pl) => { if (pl && pl.msgId) store.emit('chatdelta', pl); });
     api.listen('limits-changed', async (envId) => { await store.loadLimits(envId); store.emit('limits', envId); });
     api.listen('catalog-changed', async (envId) => { await store.loadCatalog(envId); store.emit('catalog', envId); });
+    // The native scan on focus may finish after the page reads the cached list.
+    api.listen('envs-refreshed', () => { if (s.settings) store.reloadEnvs().catch(fail); });
     api.listen('frozen', (v) => store.emit('frozen', !!v));
     api.listen('focus-input', () => store.emit('focus-input'));
     // a click on a system notification: the chat of that task, where its "Нужен ты" block is (R15i.8)
@@ -60,16 +62,22 @@
     try { const ds = await api.call('data_state'); if (ds && ds.unreadable) return NS.nav('unreadable', { copy: ds.unreadable, token: ds.token }); } catch (e) { /* an older core or the browser mock: go on */ }
     try { await store.loadAll(); }
     catch (e) {
-      if (isGitMissing(e)) return NS.nav('nogit');
+      if (isGitMissing(e)) {
+        // Keep the selected distribution and the status line while Git is still missing.
+        if (s.route.screen !== 'nogit') NS.nav('nogit');
+        return;
+      }
       // not «the next wave connects this screen» (a stub of the build): what failed and a way to try again
       return NS.nav('loadfail', { error: NS.errHuman(api.errText(e)) });
     }
     document.documentElement.lang = NS.lang();
     NS.shell.renderRail();
     const saved = NS.storage.get('ns.lastenv');
-    const target = (s.envs.find((e) => e.id === saved && e.state === 'ok') || s.envs.find((e) => e.state === 'ok') || s.envs[0] || {}).id;
-    if (!s.projects.length || !target) return NS.nav('onboarding');
-    NS.nav('env', { env: target });
+    const ready = s.envs.filter((e) => e.state === 'ok');
+    const target = ready.find((e) => e.id === saved) || ready[0] || s.envs[0];
+    const pendingSetup = !saved && !ready.length && NS.projects.current();
+    if (!s.projects.length || !target || pendingSetup) return NS.nav('onboarding');
+    NS.nav('env', { env: target.id });
   }
   NS.recheckGit = start;
 

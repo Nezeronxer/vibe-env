@@ -13,6 +13,32 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  quick-start:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            engine: webkit
+          - os: windows-latest
+            engine: chromium
+          - os: ubuntu-22.04
+            engine: chromium
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: First-run and launcher regression tests
+        env:
+          NS_ENGINE: ${{ matrix.engine }}
+        run: |
+          node scripts/change-filter.test.js
+          node scripts/icons.test.js
+          npm install --prefix scripts --no-save --ignore-scripts --no-audit --no-fund playwright@1.66.0
+          node scripts/node_modules/playwright/cli.js install ${{ matrix.engine }}
+          node scripts/quick-start.test.js
+
   # Native process/repository regressions run on Windows; Unix shell fixtures stay in the Unix matrix.
   windows-build:
     runs-on: windows-latest
@@ -23,6 +49,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Native Windows core and workflow tests
         run: cargo test -p nightshift-core --lib --test platform_smoke
+      - name: Check release metadata
+        run: node scripts/check-version.js
       - name: UI self-test on Windows
         run: node scripts/ui-selftest.js
       - name: App builds on Windows
@@ -57,16 +85,19 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
-      - name: Core tests
-        run: cargo test -p nightshift-core
+      - name: Core and desktop tests
+        run: cargo test --workspace --locked
 
       - name: App builds (validates app/tauri.conf.json)
         run: cargo build -p nightshift-app
 
+      - name: Check release metadata
+        run: node scripts/check-version.js
       - name: UI self-test (headless, no window)
         run: node scripts/ui-selftest.js
 
       - name: Installer script syntax
         run: |
           sh -n scripts/install.sh
+          sh scripts/install-test.sh
           if command -v shellcheck >/dev/null 2>&1; then shellcheck -s sh scripts/install.sh; fi
