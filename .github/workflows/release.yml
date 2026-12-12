@@ -141,19 +141,25 @@ jobs:
           path: target/${{ matrix.target }}/release/bundle/appimage/*.AppImage
           if-no-files-found: error
 
-      - name: Keep the Windows installer for the smoke test
+      - name: Keep both Windows installers for the smoke tests
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-setup
-          path: target/${{ matrix.target }}/release/bundle/nsis/*-setup.exe
+          path: |
+            target/${{ matrix.target }}/release/bundle/nsis/*-setup.exe
+            target/${{ matrix.target }}/release/bundle/msi/*.msi
           if-no-files-found: error
 
-  # The Windows installer must install silently and the app must start and stay up; a screenshot of the desktop is
-  # kept as an artifact to look at.
+  # Use a clean runner for each format so a previous install cannot hide a failure.
   windows-smoke:
     needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        installer: [nsis, msi]
     runs-on: windows-latest
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
@@ -161,15 +167,26 @@ jobs:
         with:
           name: windows-setup
           path: setup
-      - name: Install silently, start, stay up 20 s, screenshot
+      - name: Install silently, verify the window and WebView2, take a screenshot
         shell: pwsh
+        env:
+          INSTALLER: ${{ matrix.installer }}
         run: |
-          $setup = Get-ChildItem setup\*-setup.exe | Select-Object -First 1
-          $result = Start-Process $setup.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($env:INSTALLER -eq 'msi') {
+            $files = @(Get-ChildItem setup -Recurse -Filter *.msi)
+            if ($files.Count -ne 1) { throw "expected one MSI" }
+            $result = Start-Process msiexec.exe -ArgumentList "/i `"$($files[0].FullName)`" /qn /norestart" -Wait -PassThru
+            $locations = @("$env:ProgramFiles\Nightshift", "${env:ProgramFiles(x86)}\Nightshift")
+          } else {
+            $files = @(Get-ChildItem setup -Recurse -Filter *-setup.exe)
+            if ($files.Count -ne 1) { throw "expected one NSIS setup" }
+            $result = Start-Process $files[0].FullName -ArgumentList '/S' -Wait -PassThru
+            $locations = @("$env:LOCALAPPDATA\Nightshift", "$env:LOCALAPPDATA\Programs\Nightshift")
+          }
           if ($result.ExitCode -ne 0) { throw "installer exit code $($result.ExitCode)" }
-          $exe = Get-ChildItem "$env:LOCALAPPDATA\Nightshift", "$env:LOCALAPPDATA\Programs\Nightshift" -Filter *.exe -Recurse -ErrorAction SilentlyContinue |
+          $exe = Get-ChildItem -Path $locations -Filter *.exe -Recurse -ErrorAction SilentlyContinue |
             Where-Object { $_.Name -notmatch 'uninstall' } | Select-Object -First 1
-          if (-not $exe) { Get-ChildItem $env:LOCALAPPDATA -Depth 2 | Out-String | Write-Host; throw 'installed exe not found' }
+          if (-not $exe) { throw 'installed exe not found' }
           Write-Host "installed: $($exe.FullName)"
           $p = Start-Process $exe.FullName -PassThru
           Start-Sleep 20
@@ -188,7 +205,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: windows-smoke
+          name: windows-smoke-${{ matrix.installer }}
           path: windows-smoke.png
           if-no-files-found: warn
 
