@@ -58,7 +58,7 @@ jobs:
     permissions:
       contents: write # create the draft release and upload assets
     env:
-      # macOS signing is OFF unless ALL of these repository secrets are set.
+      # Developer ID and notarization require the full set of repository secrets.
       HAS_APPLE_SIGNING: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_CERTIFICATE_PASSWORD != '' && secrets.APPLE_SIGNING_IDENTITY != '' && secrets.APPLE_ID != '' && secrets.APPLE_PASSWORD != '' && secrets.APPLE_TEAM_ID != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -82,12 +82,13 @@ jobs:
         with:
           key: ${{ matrix.target }}
 
-      # Two build steps, the same except for signing. Signing + notarization is OFF unless ALL six
-      # repository secrets are set; secret values live only in the env of the signed step.
-      # Names follow https://v2.tauri.app/distribute/sign/macos/ :
-      #   APPLE_CERTIFICATE (base64 .p12), APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY,
-      #   APPLE_ID + APPLE_PASSWORD (app-specific password), APPLE_TEAM_ID
-      - name: Build and upload (unsigned)
+      # Ad hoc signing gives both slices a valid local signature. It does not provide
+      # a Developer ID, notarization or a guarantee of Gatekeeper acceptance.
+      - name: Choose ad hoc signing when no Developer ID is configured
+        if: runner.os == 'macOS' && env.HAS_APPLE_SIGNING != 'true'
+        run: echo "APPLE_SIGNING_IDENTITY=-" >> "$GITHUB_ENV"
+
+      - name: Build and upload without publisher credentials
         if: runner.os != 'macOS' || env.HAS_APPLE_SIGNING != 'true'
         uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
         env:
@@ -112,6 +113,16 @@ jobs:
           projectPath: app
           releaseId: ${{ needs.release.outputs.release_id }}
           args: --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
+
+      - name: Verify the universal macOS app and disk image
+        if: runner.os == 'macOS'
+        run: |
+          cd target/universal-apple-darwin/release/bundle
+          codesign --verify --deep --strict --verbose=2 macos/Nightshift.app
+          for arch in arm64 x86_64; do
+            lipo -archs macos/Nightshift.app/Contents/MacOS/nightshift-app | grep -qw "$arch"
+          done
+          hdiutil verify dmg/*.dmg
 
       - name: Verify the AppImage contains WebKit audio plugins
         if: runner.os == 'Linux'
